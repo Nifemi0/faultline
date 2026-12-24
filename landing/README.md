@@ -9,5 +9,6 @@ Then open http://127.0.0.1:4210. Add `?still` to see the version shown when WebG
 - `main.js` holds the story, the words and `DEMO_URL`. The demo link stays hidden until that is filled in.
 - `glass.glsl.js` is the picture. `stage.js` runs it, lowers the resolution on slow devices, and handles reduced motion.
 - `page.js` runs the navigation and section headlines. `sections.js` runs the parts below the hero.
+- The footer keeps the name sealed in glass; it clears under the pointer or a finger.
 - All suppliers and numbers are made up. The page acts out the idea; it is not connected to the real build.
 - Tested in headless Chromium with software drawing only. **Not yet tried on a real phone.**

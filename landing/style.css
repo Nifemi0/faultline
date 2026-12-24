@@ -63,7 +63,6 @@ footer { margin-top: clamp(120px, 14vw, 210px); padding: 0 var(--edge); overflow
 .foot a { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; transition: text-decoration-color .3s; }
 .foot a:hover { text-decoration-color: currentColor; }
 .foot div > p { color: var(--quiet); margin-top: 8px; }
-.wordmark { font-weight: 600; letter-spacing: -.055em; line-height: 1; white-space: nowrap; }
 
 @media (max-width: 900px) {
   .bar { height: 64px; gap: 10px; }
@@ -134,7 +133,14 @@ h1 { position: absolute; left: var(--edge); top: 100px; width: min(37vw, 600px);
 .drill dd { margin: 8px 0 0; max-width: 22ch; color: var(--soft); font-size: 17px; }
 .drill > details { max-width: 640px; border-bottom: 1px solid var(--line); }
 
-.wordmark { font-size: 24.6vw; margin: clamp(36px, 4vw, 64px) 0 0 -.05em; padding-bottom: .1em; color: transparent; background: linear-gradient(180deg, #ebe5db 25%, #6d635b 88%); background-clip: text; -webkit-background-clip: text; }
+/* Footer: one sheet of the hero's glass. The name is sealed in it and clears only where you look. */
+footer { --x: 50%; --y: 50%; --r: clamp(84px, 13vw, 210px); margin-left: calc(var(--edge) * .4); margin-right: calc(var(--edge) * .4); margin-bottom: calc(var(--edge) * .4); padding: clamp(48px, 5vw, 78px) 0 0; border-radius: 40px; overflow: clip; background: var(--glass); touch-action: pan-y; }
+.foot { border: 0; padding: 0 calc(var(--edge) * .6 + 8px); grid-template-columns: 1.9fr repeat(4, 1fr); }
+.pitch { font-size: clamp(28px, 2.7vw, 42px); line-height: 1.1; letter-spacing: -.035em; max-width: 10.5em; }
+.sealed-name { position: relative; margin-top: clamp(40px, 5vw, 80px); height: 27vw; -webkit-mask-image: linear-gradient(#0000, #000 24%); mask-image: linear-gradient(#0000, #000 24%); background: radial-gradient(circle at var(--x) var(--y), #dd6b5542, #dd6b5500 calc(var(--r) * 1.7)); }
+.sealed-name canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sealed-name canvas:first-child { mask-image: radial-gradient(circle var(--r) at var(--x) var(--y), #0000 60%, #000); }
+.sealed-name canvas + canvas { mask-image: radial-gradient(circle var(--r) at var(--x) var(--y), #000 60%, #0000); }
 
 @media (max-width: 900px), (max-aspect-ratio: 1/1) {
   h1 { top: 86px; width: auto; right: var(--edge); font-size: clamp(29px, 8.2vw, 54px); }
@@ -158,4 +164,9 @@ h1 { position: absolute; left: var(--edge); top: 100px; width: min(37vw, 600px);
   .drill dl { grid-template-columns: 1fr 1fr; gap: 34px 20px; margin-bottom: 44px; }
   .drill dl > div:last-child { grid-column: 1 / -1; }
   .drill dt { font-size: 27vw; }
+  footer { margin-left: 10px; margin-right: 10px; margin-bottom: 10px; border-radius: 32px; padding-top: 44px; }
+  .foot { grid-template-columns: 1fr 1fr; padding: 0 18px; }
+  .pitch { font-size: 31px; }
+  .sealed-name { margin-top: 34px; height: 34vw; }
 }
+html:not(.js) .sealed-name { height: 40px; background: none; }
