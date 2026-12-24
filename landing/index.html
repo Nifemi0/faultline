@@ -11,14 +11,12 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body id="top">
-<a class="skip" href="#sees">Skip to the explanation</a>
+<a class="skip" href="#how">Skip to the explanation</a>
 <nav class="bar" aria-label="Main">
   <a class="name" href="#top">Faultline</a>
   <ul id="links">
-    <li><a href="#sees">Who sees what</a></li>
-    <li><a href="#limit">The limit</a></li>
-    <li><a href="#drill">The drill</a></li>
-    <li><a href="#gaps">Gaps</a></li>
+    <li><a href="#how">How it works</a></li>
+    <li><a href="#proof">What's proven</a></li>
     <li class="phone"><a href="#top" data-play>Fail the part</a></li>
   </ul>
   <a class="act" href="#top" data-play>Fail the part</a>
@@ -29,12 +27,12 @@
     <canvas id="scene" aria-hidden="true"></canvas>
     <h1 id="line" aria-live="polite">Your backup plan has the same point of failure as your original plan.</h1>
     <ul class="suppliers" id="suppliers">
-      <li><b>Polder</b><span>optics, Eindhoven</span><strong>18</strong></li>
-      <li data-hit><b>Kestrel</b><span>moulding, Johor</span><strong>34</strong></li>
-      <li data-hit><b>Anwar</b><span>circuits, Penang</span><strong>22</strong></li>
+      <li><b>Polder</b><span>optics</span><strong>18</strong></li>
+      <li data-hit><b>Kestrel</b><span>moulding</span><strong>34</strong></li>
+      <li data-hit><b>Anwar</b><span>circuits</span><strong>22</strong></li>
       <li data-hit><b>Ibeji</b><span>cells</span><strong>15</strong></li>
-      <li><b>Tamaris</b><span>cable, Sfax</span><strong>11</strong></li>
-      <li id="sixth" hidden><b>Maro</b><span>glass, Izmir</span><strong>22</strong></li>
+      <li><b>Tamaris</b><span>cable</span><strong>11</strong></li>
+      <li id="sixth" hidden><b>Maro</b><span>glass</span><strong>22</strong></li>
     </ul>
     <div class="controls">
       <button id="go" type="button">Fail the hidden part</button>
@@ -43,60 +41,61 @@
     <noscript><p class="noscript">This picture needs JavaScript. The explanation below does not.</p></noscript>
   </section>
 
-  <section class="part sees" id="sees">
-    <div class="text">
-      <h2><span>Kestrel can read its own list.</span> <span>Nobody else can, unless it agrees.</span></h2>
-      <div class="views" role="group" aria-label="Look at Kestrel's list as">
-        <button type="button" aria-pressed="false" data-view="own">Kestrel</button>
-        <button type="button" aria-pressed="true" data-view="lender">Lender</button>
-        <button type="button" aria-pressed="false" data-view="verifier">Verifier</button>
-        <button type="button" aria-pressed="false" data-view="public">Public</button>
+  <section class="part" id="how">
+    <h2><span>The list stays sealed.</span> <span>The risk doesn't.</span></h2>
+    <div class="sheet">
+      <div class="half">
+        <h3>Who can read Kestrel's list?</h3>
+        <div class="views" role="group" aria-label="Look at Kestrel's list as">
+          <button type="button" aria-pressed="false" data-view="own">Kestrel</button>
+          <button type="button" aria-pressed="true" data-view="lender">Lender</button>
+          <button type="button" aria-pressed="false" data-view="verifier">Verifier</button>
+          <button type="button" aria-pressed="false" data-view="public">Public</button>
+        </div>
+        <p class="say" id="answer" aria-live="polite">Not the lender. A drill tells it how many fall and how much money is behind them.</p>
+        <canvas class="pane" id="pane" aria-hidden="true"></canvas>
       </div>
-      <p class="answer" id="answer" aria-live="polite">The lender can't read any of it.</p>
+      <div class="half weigh">
+        <h3>How much can rest on one part?</h3>
+        <p class="say" id="outcome" aria-live="polite"></p>
+        <div class="carry" id="carry">
+          <div class="load" id="load"></div>
+          <div class="cut" id="cut"><b id="cutlabel"></b></div>
+        </div>
+        <label class="hide" for="cap">Move the limit</label>
+        <input id="cap" type="range" min="30" max="100" step="1" value="70">
+      </div>
     </div>
-    <canvas class="pane" id="pane" aria-hidden="true"></canvas>
   </section>
 
-  <section class="part limit" id="limit">
-    <h2><span>One hidden part can only carry</span> <span>so much of the money.</span></h2>
-    <div class="carry" id="carry">
-      <div class="load" id="load"></div>
-      <div class="cut" id="cut"><b id="cutlabel"></b></div>
-    </div>
-    <div class="set">
-      <label class="hide" for="cap">Move the limit</label>
-      <input id="cap" type="range" min="30" max="100" step="1" value="70">
-    </div>
-    <div class="list below"><p class="big" id="outcome" aria-live="polite"></p>
-      <details><summary>How the limit works</summary><p>Suppliers are checked in order. One that would break the limit is offered zero, and only that supplier can read its offer. Any request above half the limit counts as zero too.</p></details></div>
-  </section>
-
-  <section class="part drill" id="drill">
-    <h2><span>The lender learns how many fall.</span> <span>Not who, and not why.</span></h2>
-    <dl>
-      <div><dt>3</dt><dd>suppliers go down</dd></div>
-      <div><dt>71</dt><dd>thousand sits behind them</dd></div>
-      <div><dt class="sealed" aria-hidden="true">part</dt><dd>the part stays sealed</dd></div>
-    </dl>
-    <details><summary>What stops the lender guessing</summary><p>If only one or two went down, the lender would read zero. There's no way to type in a name and test it, and a pool gets a fixed number of drills. The real drill counts what the pool agreed to pay, not what was asked for.</p></details>
-  </section>
-
-  <section class="part list" id="gaps">
-    <h2><span>Where it could</span> <span>still crack.</span></h2>
+  <section class="part proof" id="proof">
     <div>
-      <details><summary>A supplier leaves something out</summary><p>Encryption can't catch a missing name. The verifier can prove it afterwards, not before.</p></details>
-      <details><summary>Lender and verifier team up</summary><p>With two planted suppliers they can test one guess per drill. That's why drills are limited.</p></details>
-      <details><summary>Zama's key holders team up</summary><p>Enough of them could decrypt everything. None of this has run on their network yet. So far the logic works on a local copy, where values are readable.</p></details>
+      <h2><span>It works on a local copy.</span> <span>Not on the real network yet.</span></h2>
+      <dl>
+        <div><dt>Done</dt><dd>Contract, tests, local simulation</dd></div>
+        <div><dt>Next</dt><dd>BSC testnet, real encryption</dd></div>
+      </dl>
+    </div>
+    <div>
+      <details><summary>How is the limit decided?</summary><p>Suppliers are checked in order. One that would break the limit is offered zero, and only that supplier can read its offer. Any request above half the limit counts as zero too.</p></details>
+      <details><summary>Can the lender guess a name?</summary><p>There's no way to type in a name and test it, and a pool gets a fixed number of drills. If only one or two suppliers fall, the lender reads zero.</p></details>
+      <details><summary>What if a supplier leaves something out?</summary><p>Encryption can't catch a missing name. The verifier can prove it afterwards, not before.</p></details>
+      <details><summary>What if people team up?</summary><p>A lender, the verifier and two planted suppliers could test one guess per drill, which is why drills are limited. Enough of Zama's key holders together could decrypt everything.</p></details>
     </div>
   </section>
 </main>
 <footer>
   <div class="foot">
     <p class="pitch">Find the weak point your suppliers share. Leave the rest sealed.</p>
-    <div class="wide"><h2>On this page</h2><ul><li><a href="#sees">Who sees what</a></li><li><a href="#limit">The limit</a></li><li><a href="#drill">The drill</a></li><li><a href="#gaps">Gaps</a></li><li><a href="#top" data-play>Fail the part</a></li></ul></div>
-    <div><h2>Where it stands</h2><ul><li>Contract and tests: done</li><li>Local simulation: working</li><li>BSC testnet: not deployed</li><li>Real encryption: not run yet</li><li id="demo-row" hidden><a id="demo">Open the demo</a></li></ul></div>
-    <div><h2>The project</h2><ul><li><a href="https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon">BNB Privacy Hackathon</a></li><li>Zama track, Confidential Onchain Finance</li><li><a href="https://docs.zama.org">Zama's documentation</a></li></ul><p>Every supplier and number here is made up.</p></div>
-    <div><h2>Credits</h2><ul><li>Instrument Sans, by Rodrigo Fuenzalida and Jordan Egstad</li><li><a href="fonts/OFL.txt">Open Font License</a></li></ul></div>
+    <ul>
+      <li id="demo-row" hidden><a id="demo">Open the demo</a></li>
+      <li><a href="https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon">BNB Privacy Hackathon</a>, Zama track</li>
+      <li><a href="https://docs.zama.org">Zama's documentation</a></li>
+    </ul>
+    <ul>
+      <li>Every supplier and number here is made up.</li>
+      <li>Set in Instrument Sans, by Rodrigo Fuenzalida and Jordan Egstad. <a href="fonts/OFL.txt">Open Font License</a></li>
+    </ul>
   </div>
   <div class="sealed-name" id="name" aria-hidden="true"><canvas></canvas><canvas></canvas></div>
 </footer>
