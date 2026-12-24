@@ -100,3 +100,5 @@ Mock gas includes the plaintext arithmetic, so it is not an estimate of real gas
 | Reading back a **computed** value (advance, drill result, token balance) | **Not working yet.** Zama's relayer answers "queued" |
 | Control without Faultline: wrap 5 test dollars in Zama's own token, read the balance | Also "queued", so this contract's logic is not the cause |
 | Public RPC | Some machines lag and give old answers. `web/chain.ts` now reads at the block of its own last transaction and retries |
+| Probe (`npm run probe`), 20:30 UTC: a separate contract that adds 17 and 25 and stores the constant 7 | Transaction succeeded; none of the answers came back, not even the constant. So the network was not finishing any computation for us, whatever the contract |
+| Has it worked for others? | Yes: another entry, cyberhooman/quietdesk, publishes decrypted results from this network dated 16 December 2026 |
