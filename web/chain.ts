@@ -1,0 +1,136 @@
+// Everything the page does goes through here, and every result comes back from the contract.
+// Local: Zama's cleartext mock on chain 31337. BSC testnet: the real relayer and coprocessor.
+import { createPublicClient, createWalletClient, http, parseAbi, type Hex } from "viem";
+import { mnemonicToAccount, type HDAccount } from "viem/accounts";
+import { bscTestnet as bscTestnetViem, hardhat } from "viem/chains";
+import { bscTestnet, defineFhevmChain } from "@fhevm/sdk/chains";
+import { createFhevmClient, setFhevmRuntimeConfig } from "@fhevm/sdk/viem";
+import { createFhevmCleartextClient } from "@fhevm/sdk/viem/cleartext";
+import pool from "../artifacts/contracts/Faultline.sol/Faultline.json";
+import mock from "../artifacts/contracts/mocks/MockCUSDC.sol/MockCUSDC.json";
+
+export type Deployment = { chainId: 31337 | 97; rpc: string; mnemonic?: string };
+export type Tx = { who: string; what: string; hash: Hex; block: bigint; gas: bigint; input: Hex };
+type Value = { type: "euint64" | "euint8"; value: bigint };
+
+// Hardhat's public development phrase. It controls nothing outside a local chain.
+const DEV = "test test test test test test test test test test test junk";
+
+const LOCAL = defineFhevmChain({
+  id: 31337,
+  fhevm: {
+    contracts: {
+      acl: { address: "0x50157CFfD6bBFA2DECe204a89ec419c23ef5755D" },
+      inputVerifier: { address: "0x36772142b74871f255CbD7A3e89B401d3e45825f" },
+      kmsVerifier: { address: "0x901F8942346f7AB3a01F6D7613119Bca447Bb030" },
+      protocolConfig: { address: "0x44aA028fd264C76BF4A8f8B4d8A5272f6AE25CAc" },
+    },
+    relayerUrl: "http://127.0.0.1:4245", // required by the type, never contacted in mock mode
+    gateway: {
+      id: 100733346448153,
+      contracts: {
+        decryption: { address: "0xEaaA2FC6BC259dF015Aa7Dc8e59e0B67df622721" },
+        inputVerification: { address: "0x6189F6c0c3E40B4a3c72ec86262295D78d845297" },
+      },
+    },
+  },
+});
+
+// Zama's official test tokens on BSC testnet, from zama-ai/protocol-registry.
+const CUSDC = "0xbD875FBC6048461f703691793049Da082CeF9e78" as const;
+const USDC = "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC" as const;
+const TOKENS = parseAbi(["function mint(address to, uint256 amount)", "function approve(address spender, uint256 amount) returns (bool)", "function wrap(address to, uint256 amount)"]);
+
+export const CAP = 200_000_000000n;
+export const TICKET = 100_000_000000n;
+export const POOL_MONEY = 1_000_000_000000n;
+export const DRILLS = 12n;
+
+export async function connect(d: Deployment) {
+  const isMock = d.chainId === 31337;
+  const chain = isMock ? { ...hardhat, rpcUrls: { default: { http: [d.rpc] } } } : { ...bscTestnetViem, rpcUrls: { default: { http: [d.rpc] } } };
+  const transport = http(d.rpc);
+  const pub = createPublicClient({ chain, transport, pollingInterval: isMock ? 60 : 1500 });
+  await pub.getChainId();
+  setFhevmRuntimeConfig({});
+  const fhe: any = isMock
+    ? createFhevmCleartextClient({ publicClient: pub as any, chain: LOCAL })
+    : createFhevmClient({ publicClient: pub as any, chain: bscTestnet });
+  await fhe.ready;
+
+  if (!isMock && !d.mnemonic) throw new Error("deployment.json needs a throwaway testnet mnemonic for the demo accounts");
+  const accounts = Array.from({ length: 9 }, (_, i) => mnemonicToAccount(d.mnemonic ?? DEV, { addressIndex: i }));
+  const wallet = (a: HDAccount) => createWalletClient({ account: a, chain, transport });
+  const log: Tx[] = [];
+  const names = new Map<string, string>();
+
+  async function settle(who: HDAccount, what: string, hash: Hex) {
+    const r = await pub.waitForTransactionReceipt({ hash });
+    if (r.status !== "success") throw new Error(`${what} reverted`);
+    const t = await pub.getTransaction({ hash });
+    log.unshift({ who: names.get(who.address) ?? "anyone", what, hash, block: r.blockNumber, gas: r.gasUsed, input: t.input });
+    return r;
+  }
+  async function deploy(art: any, args: unknown[], what: string) {
+    const hash = await wallet(accounts[0]).deployContract({ abi: art.abi, bytecode: art.bytecode, args } as any);
+    return (await settle(accounts[0], what, hash)).contractAddress as Hex;
+  }
+
+  let address: Hex;
+  let token: Hex = CUSDC;
+  const [lender, verifier] = accounts;
+
+  const api = {
+    isMock, accounts, names, log, lender, verifier, pub,
+    get address() { return address; },
+
+    /** A fresh pool. Locally this also creates the test token and mints the lender's money. */
+    async open() {
+      if (isMock) {
+        token = await deploy(mock, [], "deploy test token");
+        await settle(lender, "mint", await wallet(lender).writeContract({ address: token, abi: mock.abi, functionName: "mint", args: [lender.address, POOL_MONEY] } as any));
+      } else {
+        const w = wallet(lender) as any;
+        await settle(lender, "mint USDCMock", await w.writeContract({ address: USDC, abi: TOKENS, functionName: "mint", args: [lender.address, POOL_MONEY] }));
+        await settle(lender, "approve", await w.writeContract({ address: USDC, abi: TOKENS, functionName: "approve", args: [CUSDC, POOL_MONEY] }));
+        await settle(lender, "wrap into cUSDCMock", await w.writeContract({ address: CUSDC, abi: TOKENS, functionName: "wrap", args: [lender.address, POOL_MONEY] }));
+      }
+      address = await deploy(pool, [verifier.address, token, CAP, DRILLS], "deploy Faultline");
+      await settle(lender, "setOperator", await wallet(lender).writeContract({ address: token, abi: mock.abi, functionName: "setOperator", args: [address, 2 ** 47] } as any));
+      const e = await api.encrypt(lender, [{ type: "euint64", value: POOL_MONEY }]);
+      await api.write(lender, "fund", [e.encryptedValues[0], e.inputProof]);
+    },
+    async write(who: HDAccount, fn: string, args: unknown[] = []) {
+      // Simulating first turns a revert into a named error instead of a failed transaction.
+      const { request } = await pub.simulateContract({ address, abi: pool.abi, functionName: fn, args, account: who } as any);
+      return settle(who, fn, await wallet(who).writeContract(request as any));
+    },
+    read: (fn: string, args: unknown[] = []) => pub.readContract({ address, abi: pool.abi, functionName: fn, args } as any) as Promise<any>,
+    async balanceOrZero(who: HDAccount) {
+      const h = (await pub.readContract({ address: token, abi: mock.abi, functionName: "confidentialBalanceOf", args: [who.address] } as any)) as Hex;
+      return BigInt(h) === 0n ? 0n : api.balance(who);
+    },
+    async balance(who: HDAccount) {
+      const h = (await pub.readContract({ address: token, abi: mock.abi, functionName: "confidentialBalanceOf", args: [who.address] } as any)) as Hex;
+      return (await api.decrypt(who, [h], token))[0] as bigint;
+    },
+    encrypt: (who: HDAccount, values: Value[]) => fhe.encryptValues({ values, contractAddress: address, userAddress: who.address }),
+
+    /** User decryption: `who` signs a permit and the access list decides. Throws if not allowed. */
+    async decrypt(who: HDAccount, handles: Hex[], contract = address): Promise<(bigint | boolean)[]> {
+      const transportKeyPair = await fhe.generateTransportKeyPair();
+      // A local chain that mines many blocks runs ahead of the wall clock, and the SDK rejects a future start.
+      const now = Math.min(Number((await pub.getBlock()).timestamp), Math.floor(Date.now() / 1000));
+      const signedPermit = await fhe.signLegacyDecryptionPermit({
+        contractAddresses: [contract], startTimestamp: now - 60, durationSeconds: 86400,
+        signerAddress: who.address, signer: { signTypedData: (x: any) => who.signTypedData(x) }, transportKeyPair,
+      });
+      const out = await fhe.decryptValues({ encryptedValues: handles, contractAddress: contract, transportKeyPair, signedPermit });
+      return out.map((v: any) => (typeof v.value === "number" ? BigInt(v.value) : v.value));
+    },
+  };
+  names.set(lender.address, "Lender");
+  names.set(verifier.address, "Verifier");
+  return api;
+}
+export type Chain = Awaited<ReturnType<typeof connect>>;

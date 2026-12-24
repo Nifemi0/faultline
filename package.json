@@ -1,0 +1,46 @@
+{
+  "name": "faultline",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@fhevm/hardhat-plugin-v3": "^0.14.2",
+    "@fhevm/sdk": "^0.14.10",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource/spline-sans-mono": "^5.3.1",
+    "@nomicfoundation/hardhat-toolbox-viem": "^5.0.7",
+    "@types/node": "^22.20.8",
+    "hardhat": "^3.25.0",
+    "solc": "^0.8.27",
+    "typescript": "^7.1.2",
+    "viem": "^2.55.19",
+    "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "@fhevm/solidity": "^0.14.9",
+    "@openzeppelin/confidential-contracts": "^0.5.3",
+    "@openzeppelin/contracts": "^5.6.1",
+    "@openzeppelin/contracts-upgradeable": "^5.6.1",
+    "encrypted-types": "^0.0.4"
+  },
+  "overrides": {
+    "@openzeppelin/confidential-contracts": {
+      "@fhevm/solidity": "$@fhevm/solidity"
+    }
+  },
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "gate": "hardhat run scripts/gate.ts",
+    "demo": "npm run compile && node scripts/demo.mjs",
+    "e2e": "node scripts/e2e.mjs",
+    "build": "npm run compile && vite build",
+    "typecheck": "tsc -p tsconfig.json",
+    "deploy:local": "hardhat run scripts/deploy.ts --network localhost",
+    "preflight:bsc": "node scripts/preflight.mjs",
+    "deploy:bsc": "hardhat run scripts/deploy.ts --network bscTestnet"
+  }
+}

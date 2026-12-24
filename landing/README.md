@@ -1,0 +1,12 @@
+# Landing page
+
+One static page. No build step, no outside requests, nothing published.
+
+    python3 -m http.server 4210 -d .
+
+Then open http://127.0.0.1:4210. Add `?still` to see the version shown when WebGL2 is missing.
+
+- `main.js` holds the story, the words and `DEMO_URL`. The demo link stays hidden until that is filled in.
+- `glass.glsl.js` is the picture. `stage.js` runs it, lowers the resolution on slow devices, and handles reduced motion.
+- All suppliers and numbers are made up. The page acts out the idea; it is not connected to the real build.
+- Tested in headless Chromium with software drawing only. **Not yet tried on a real phone.**

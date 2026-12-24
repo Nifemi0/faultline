@@ -1,0 +1,88 @@
+# Verification
+
+Checked 24 December 2026. "Search extract" means the page itself was unreachable from here and I read quoted extracts in search results. Those are weaker than reading the page.
+
+## Hackathon
+
+The BNB hackathon page was read directly on 24 Dec, after access was approved: https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon
+
+| Claim | Result |
+|---|---|
+| Closes Fri 15 Jan 2027, 23:59 UTC | **Confirmed.** Zama track: "January 15, 2027 at 23:59 UTC" |
+| A Zama track exists | **Confirmed.** "Confidential Onchain Finance" |
+| Needs encrypted computation, BSC testnet, live demo | **Confirmed.** It must also be a **finance** app, with confidentiality essential to the use case |
+| Submission items | **Confirmed.** Codebase, app website, X post, video pitch. The Zama track asks for a **three-minute video** and an **X thread or article**, plus contract and frontend code and clear documentation |
+| Judging for this track | **Confirmed.** Use case, confidentiality design, functionality on BSC testnet, user experience, mainnet readiness. The 30/25/20/15/10 weights belong to the Four.meme track, not this one |
+| Prize | **Confirmed.** 10,000 cUSDT, up to five winners, proposed split 3,500 / 2,500 / 2,000 / 1,000 / 1,000 |
+| Eligibility, team size, identity checks | **Not stated** on that page. Ask developer@zama.org or check the registration form |
+
+## Does Zama work on BSC testnet (chain 97)?
+
+**Yes.** The contracts are live. Read-only check on 24 Dec: chain ID 97, code present at every Zama address below and at cUSDCMock.
+
+| Evidence | Read directly |
+|---|---|
+| `@fhevm/solidity` **0.14.9** (9 Dec 2026, npm tag `next`) has `ZamaBscConfig` with chain 97 addresses. In the npm version list, 0.14.9-2 the same day is the first after 0.13.4 | yes |
+| `@fhevm/solidity` **0.13.4**, which plain `npm install` gives you (`latest`), has no BSC entry and reverts with `ZamaProtocolUnsupported` on chain 97 | yes |
+| `@fhevm/sdk` 0.14.10 (`next`) ships a `bscTestnet` chain. `@zama-fhe/sdk` 3.10.0 does too | yes |
+| `@zama-fhe/relayer-sdk` 0.4.5, the older SDK, does not | yes |
+| Official test token cUSDCMock on chain 97: `0xbD875FBC6048461f703691793049Da082CeF9e78` | yes, [zama-ai/protocol-registry](https://raw.githubusercontent.com/zama-ai/protocol-registry/main/tokenlist/bsc_testnet.tokenlist.json) |
+| Other entrants report full encrypted runs on chain 97 | their READMEs, e.g. [blind-mandate](https://github.com/watarus/blind-mandate), [lattice](https://github.com/kaizen-builds/lattice) |
+
+Chain 97 addresses, identical in the Solidity package and both SDKs where each lists them: ACL `0x9Adac873Ae2f737AF011f0778305Cff0B220ac36`, executor `0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08`, KMS verifier `0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB`, input verifier `0xDd378841F0125656b97818d9d371e1027Df4c424`, relayer `https://relayer.testnet.zama.org`.
+
+**Live limits, read from the chain:** 20,000,000 HCU and 5,000,000 depth per transaction, the same as the mock. The per-block cap is 281,474,976,710,655, effectively unlimited. No allowlist. **Not verified:** the relayer (`relayer.testnet.zama.org` is blocked here), which encryption and decryption need.
+
+## The gate: can FHE do the overlap?
+
+**Passed in the mock.** Run with `npm run gate`, using Zama's current Hardhat plugin (0.14.2) and host contracts. Default limits: 20,000,000 HCU per transaction and 5,000,000 depth. BSC also caps a transaction at 16,777,216 gas ([Mendel notes](https://docs.bnbchain.org/announce/mendel-bsc/), search extract).
+
+All pairs in one transaction, 64-bit hashed identifiers:
+
+| Dependencies each | 1 pair | 3 suppliers | 4 | 5 | 6 |
+|---|---|---|---|---|---|
+| 3 | 1.27M | 3.86M | 7.75M | 12.94M | 19.42M (97%) |
+| 4 | 2.28M | 6.89M | 13.80M | **over** | **over** |
+| 5 | 3.58M | 10.78M | **over** | **over** | **over** |
+| 8 | 9.19M | **over** | **over** | **over** | **over** |
+
+"Over" means the mock reverted with `HCUTransactionLimitExceeded`. Cost grows with (suppliers squared) x (dependencies squared), so one big transaction is the wrong design.
+
+**Cheaper algorithm:** a bitmap over a public list of up to 256 dependencies costs 0.155M per pair whatever the number each supplier has. All pairs: 1.77M for 5 suppliers, 2.66M for 6, 11.79M for 12. Trade-off in README.
+
+**What was built:** each supplier is compared with earlier ones over two transactions. My first version used one transaction and failed at a pool of 8. Largest single transaction, from `npm test`:
+
+| Action | HCU | Share of limit | Depth | Mock gas |
+|---|---|---|---|---|
+| Assess the 5th member | 8.08M | 40% | 1.90M | 5.1M |
+| Assess the 6th | 9.62M | 48% | 2.06M | 6.0M |
+| Assess the 8th (maximum) | 12.69M | 63% | 2.38M | 8.5M |
+| Drill, 5 members | 6.18M | 31% | 2.23M | 6.3M |
+| Drill, 8 members | 9.80M | 49% | 3.38M | 8.8M |
+| Pay out | 0.72M | 4% | 0.37M | 0.8M |
+
+Mock gas includes the plaintext arithmetic, so it is not an estimate of real gas.
+
+**The mock proves** the logic, access rules and HCU cost. **It does not prove** privacy, ciphertext handling, relayer behaviour, latency or real gas. It is not encryption.
+
+## Tests run
+
+- `CASES=100 npm test`: 20 of 20 passed. Every decrypted advance, report and drill matched the plaintext model on 100 random pools of 5 to 8 suppliers. 92 had a dependency behind three or more; the covenant refused 40 advances.
+- `npm run e2e`: passed in Chromium. Covers three of five collapsing, an added supplier, the rerun, payout, reads refused to the lender and a stranger, and changed inputs giving a different result. No requests left the machine.
+- `npm run deploy:local`: the deploy script ran on the local chain.
+- **Not run:** anything on BSC testnet, including the real-encryption path in `web/chain.ts`.
+
+## Leads passed on from another chat
+
+| Lead | Result |
+|---|---|
+| No FHE or on-chain rival | **Nothing contradicts it.** One search for this found none. That is not proof |
+| None of about 150 entries does this | **Could not verify.** I saw about 20 entries in search results: payroll, auctions, vaults, payments, vesting, giving. None does this |
+| Closest work is academic, 2018 and 2025 MPC papers | **Partly.** Found a [2025 paper](https://logicalhacking.com/publications/brucker.ea-confidential-supply-chains-2025/brucker.ea-confidential-supply-chains-2025.pdf) on supply-chain MPC and a [TU Delft thesis](https://repository.tudelft.nl/record/uuid:da8ea3ff-fbf8-465e-ada7-0852f1377d18). Neither extract is about shared-supplier detection. The 2018 paper was not found |
+| Interos, Everstream, Altana, BitSight infer from outside data; Altana sells a private version | **Partly.** Extracts support Interos mapping sub-tiers with AI and Altana describing a federated design where data stays with each customer. Everstream and BitSight not confirmed |
+| EU DORA makes banks assess concentration risk, including subcontractors | **Held up**, from extracts of [Article 29](https://www.springlex.eu/en/packages/dora/dora-regulation/article-29/). Read EUR-Lex before quoting. Good evidence of demand, but banks are the least likely to use a public chain, so it is not the main framing |
+| Suppliers can omit | **True, unsolved.** See README |
+| A buyer can add fake suppliers | **True.** Now limited and tested. Collusion with the verifier remains open |
+| Big firms unlikely on a public chain | **Agreed**, and stated in README |
+| 2 suppliers x 8 dependencies = 9.2M of 20M; 10 pairwise transactions | **Reproduced exactly: 9,192,000.** Ten transactions follows for 8 dependencies at one pair each. The design here needs 9 for five suppliers with 4 |
+| The version tested had no BSC setup | **Held up.** 0.13.4 has none; 0.14.9 has it |

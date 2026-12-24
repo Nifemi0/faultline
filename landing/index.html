@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Faultline: find the shared weak point, sealed</title>
+<meta name="description" content="Suppliers name what they depend on, encrypted. Faultline finds where they share a weak point and limits how much money sits behind it.">
+<meta name="theme-color" content="#0b0a0a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b0a0a'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23ff3b26'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/redaction.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section class="stage" aria-label="Fail the hidden part">
+    <canvas id="scene" aria-hidden="true"></canvas>
+    <header><p class="name">Faultline</p><a href="#how">How it works</a></header>
+    <h1 id="line" aria-live="polite">Your backup plan has the same point of failure as your original plan.</h1>
+    <ul class="suppliers" id="suppliers">
+      <li><b>Polder</b><span>optics, Eindhoven</span><em aria-hidden="true">7c1e09</em><strong>18</strong></li>
+      <li data-hit><b>Kestrel</b><span>moulding, Johor</span><em aria-hidden="true">e40b77</em><strong>34</strong></li>
+      <li data-hit><b>Anwar</b><span>circuits, Penang</span><em aria-hidden="true">19fa3d</em><strong>22</strong></li>
+      <li data-hit><b>Ibeji</b><span>cells</span><em aria-hidden="true">b2608c</em><strong>15</strong></li>
+      <li><b>Tamaris</b><span>cable, Sfax</span><em aria-hidden="true">05d7e1</em><strong>11</strong></li>
+      <li id="sixth" hidden><b>Maro</b><span>glass, Izmir</span><em aria-hidden="true">c83f52</em><strong>22</strong></li>
+    </ul>
+    <div class="controls">
+      <button id="go" type="button">Fail the hidden part</button>
+      <p id="fact">Made-up suppliers. Numbers are the advance each asked for, in thousands.</p>
+    </div>
+    <noscript><p class="noscript">This picture needs JavaScript. The explanation below does not.</p></noscript>
+  </section>
+  <section class="read" id="how">
+    <h2>Five suppliers look like five separate risks.</h2>
+    <p>Then one factory stops, and three of them stop with it. Nobody saw it coming, because no supplier wants to publish who it relies on.</p>
+    <h2>So they don't have to.</h2>
+    <p>Each supplier submits what it depends on in encrypted form. The contract is written to compare those entries while they stay sealed, using Zama's fully homomorphic encryption. The lender can fail one sealed entry and learn two things: how many suppliers go down, and how much money was behind them. Fewer than three reads as zero. It never learns what the entry was. The picture above shows which three meet. A real lender gets only the count.</p>
+    <h2>One limit on the money.</h2>
+    <p>Faultline is a pool that pays suppliers in advance. No single hidden dependency may carry more than a set amount of the pool. A supplier that would break the limit is offered nothing, and only that supplier can see its offer.</p>
+    <h2>What it can't do</h2>
+    <p>A supplier can leave something out. A verifier can prove that afterwards, not before. A lender working with a dishonest verifier, plus two planted suppliers, can still test guesses about who uses what. Practice failures are limited for good to make that slow.</p>
+    <p class="status">Faultline is a hackathon project. Today it runs on a local simulation of Zama's network, where the logic is real but the encryption isn't. It hasn't run on a public chain yet. <a id="demo" hidden>Open the demo</a></p>
+  </section>
+</main>
+<footer><p>Set in Redaction and Fragment Mono, both under the <a href="fonts/OFL.txt">Open Font License</a>.</p></footer>
+<script type="module" src="main.js"></script>
+</body>
+</html>
