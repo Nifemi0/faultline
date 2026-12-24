@@ -1,6 +1,6 @@
 // Everything the page does goes through here, and every result comes back from the contract.
 // Local: Zama's cleartext mock on chain 31337. BSC testnet: the real relayer and coprocessor.
-import { createPublicClient, createWalletClient, http, parseAbi, type Hex } from "viem";
+import { createPublicClient, createWalletClient, encodeDeployData, encodeFunctionData, http, parseAbi, type Hex } from "viem";
 import { mnemonicToAccount, type HDAccount } from "viem/accounts";
 import { bscTestnet as bscTestnetViem, hardhat, sepolia as sepoliaViem } from "viem/chains";
 import { bscTestnet, defineFhevmChain, sepolia } from "@fhevm/sdk/chains";
@@ -8,6 +8,7 @@ import { createFhevmClient, setFhevmRuntimeConfig } from "@fhevm/sdk/viem";
 import { createFhevmCleartextClient } from "@fhevm/sdk/viem/cleartext";
 import pool from "../artifacts/contracts/Faultline.sol/Faultline.json";
 import mock from "../artifacts/contracts/mocks/MockCUSDC.sol/MockCUSDC.json";
+import { sendOnce } from "./send";
 
 export type Deployment = { chainId: 31337 | 97; rpc: string; mnemonic?: string };
 export type Tx = { who: string; what: string; hash: Hex; block: bigint; gas: bigint; input: Hex };
@@ -45,7 +46,8 @@ const TOKENS = parseAbi(["function mint(address to, uint256 amount)", "function 
 export const CAP = 200_000_000000n;
 export const TICKET = 100_000_000000n;
 export const POOL_MONEY = 1_000_000_000000n;
-export const DRILLS = 12n;
+/** The most the contract allows (MAX_DRILLS). A pool never gets more, and they do not refill. */
+export const DRILLS = 3n;
 
 export async function connect(d: Deployment) {
   const isMock = d.chainId === 31337;
@@ -83,21 +85,38 @@ export async function connect(d: Deployment) {
     }
   }
 
-  async function settle(who: HDAccount, what: string, hash: Hex) {
-    const r = await pub.waitForTransactionReceipt({ hash });
+  /** Nothing has been sent yet, so this may be tried again freely. */
+  async function calmly<T>(prepare: () => Promise<T>): Promise<T> {
+    for (let n = 1; ; n++) try { return await prepare(); } catch (e) { if (isMock || n === 6) throw e; await pause(n); }
+  }
+  // The next nonce by our own count, because a lagging machine still counts from the past.
+  const nonces = new Map<string, number>();
+  async function sendNow(who: HDAccount, what: string, call: any) {
+    const { nonce, raw } = await calmly(async () => {
+      const seen = await pub.getTransactionCount({ address: who.address, blockTag: "pending" });
+      const nonce = Math.max(seen, nonces.get(who.address) ?? 0);
+      const data = call.bytecode ? encodeDeployData(call) : encodeFunctionData(call);
+      const request = await wallet(who).prepareTransactionRequest({ to: call.address, data, nonce } as any);
+      return { nonce, raw: await wallet(who).signTransaction(request as any) };
+    });
+    const r = await sendOnce(raw, {
+      broadcast: (serializedTransaction) => pub.sendRawTransaction({ serializedTransaction }),
+      receipt: (hash) => pub.getTransactionReceipt({ hash }).catch(() => undefined),
+      pause: (n) => (isMock ? new Promise((done) => setTimeout(done, 60)) : pause(n)),
+    });
+    nonces.set(who.address, nonce + 1);
     if (r.blockNumber > head) head = r.blockNumber;
     if (r.status !== "success") throw new Error(`${what} reverted`);
-    const t = await fresh(() => pub.getTransaction({ hash }));
-    log.unshift({ who: names.get(who.address) ?? "anyone", what, hash, block: r.blockNumber, gas: r.gasUsed, input: t.input });
+    const t = await fresh(() => pub.getTransaction({ hash: r.transactionHash }));
+    log.unshift({ who: names.get(who.address) ?? "anyone", what, hash: r.transactionHash, block: r.blockNumber, gas: r.gasUsed, input: t.input });
     return r;
   }
-  /** The nonce and gas come from the same lagging machines, so a send that never left is tried again. */
-  async function send(who: HDAccount, what: string, call: any) {
-    for (let n = 1; ; n++) {
-      let hash: Hex;
-      try { hash = await (call.bytecode ? wallet(who).deployContract(call) : wallet(who).writeContract(call)); } catch (e) { if (isMock || n === 6) throw e; await pause(n); continue; }
-      return settle(who, what, hash);
-    }
+  // One account's transactions go out one after the other, however they are asked for.
+  const lanes = new Map<string, Promise<unknown>>();
+  function send(who: HDAccount, what: string, call: any) {
+    const sent = (lanes.get(who.address) ?? Promise.resolve()).catch(() => {}).then(() => sendNow(who, what, call));
+    lanes.set(who.address, sent);
+    return sent;
   }
   async function deploy(art: any, args: unknown[], what: string) {
     return (await send(accounts[0], what, { abi: art.abi, bytecode: art.bytecode, args })).contractAddress as Hex;
@@ -108,7 +127,7 @@ export async function connect(d: Deployment) {
   const [lender, verifier] = accounts;
 
   const api = {
-    isMock, accounts, names, log, lender, verifier, pub,
+    isMock, chainId: d.chainId, accounts, names, log, lender, verifier, pub,
     get address() { return address; },
     /** Carry on with a pool that is already deployed. */
     use(at: Hex) { address = at; },
