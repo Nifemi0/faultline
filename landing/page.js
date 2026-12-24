@@ -2,7 +2,7 @@
 import { headline } from "./stage.js";
 
 const root = document.documentElement; root.classList.add("js");
-const bar = document.querySelector(".bar"), toggle = document.querySelector(".menu"), links = [...bar.querySelectorAll("ul a")];
+const bar = document.querySelector(".bar"), toggle = document.querySelector(".menu"), links = [...bar.querySelectorAll("ul a:not([data-play])")];
 const open = (on) => { toggle.setAttribute("aria-expanded", String(on)); toggle.textContent = on ? "Close" : "Menu"; root.classList.toggle("menu-open", on); };
 toggle.addEventListener("click", () => open(toggle.getAttribute("aria-expanded") !== "true"));
 links.forEach((a) => a.addEventListener("click", () => open(false)));

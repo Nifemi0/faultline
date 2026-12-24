@@ -11,15 +11,16 @@ const narrow = matchMedia("(max-width: 900px), (max-aspect-ratio: 1/1)"); // sam
 function read(v, t, w, h) {
   const base = $("scene").getBoundingClientRect(); const tall = narrow.matches;
   const box = $("suppliers").getBoundingClientRect();
-  const top = tall ? box.top - base.top - 22 : 0, bottom = tall ? box.bottom - base.top + 22 : h;
-  const glass = [tall ? w * 0.47 : w * 0.45, top, w, bottom];
-  const core = [glass[0] + (w - glass[0]) * (tall ? 0.56 : 0.53), tall ? (top + bottom) / 2 : h * 0.47];
+  const edge = Math.min(64, Math.max(20, innerWidth * 0.044));
+  const top = tall ? box.top - base.top - 22 : 92, bottom = tall ? box.bottom - base.top + 22 : h - 34;
+  const glass = [tall ? w * 0.47 : w * 0.45, top, w - edge, bottom];
+  const core = [glass[0] + (glass[2] - glass[0]) * 0.54, (top + bottom) / 2];
   threads = rows.map((li, i) => {
     if (li.hidden) return [0, 0, 0, 0];
     const r = li.getBoundingClientRect(); const y = tall ? r.top - base.top + 12 : r.top - base.top + r.height / 2;
     return [r.right - base.left + 10, y, li.hasAttribute("data-hit") ? 1 : 0, i === 5 ? v.sixth : 1];
   });
-  return { uThread: threads, uGlass: glass, uCore: core, uFail: v.fail, uCrack: v.crack, uSlip: v.slip, uFlute: tall ? 17 : 30, uSmall: tall ? 0.6 : 1, uStill: calm.matches ? 1 : 0 };
+  return { uThread: threads, uGlass: glass, uCore: core, uFail: v.fail, uCrack: v.crack, uSlip: v.slip, uFlute: tall ? 27 : 46, uSmall: tall ? 0.6 : 1, uStill: calm.matches ? 1 : 0 };
 }
 
 /** The same path the shader draws, for the still version. */
@@ -29,17 +30,18 @@ function path([x0, y0, hit], i, x, u, w) {
   return y0 + ((hit ? u.uCore[1] + (i - 2) * 4 : away) - y0) * pull;
 }
 function still(c, u, w, h) {
-  c.fillStyle = "#0b0a0a"; c.fillRect(0, 0, w, h);
-  const [gx, gy, gr, gb] = u.uGlass, [cx, cy] = u.uCore; const crack = (x) => cy + 46 * u.uSmall - (x - cx) * 0.24 + Math.sin(x * 0.05) * 7;
-  c.fillStyle = "#171413"; c.fillRect(gx, gy, gr - gx, gb - gy);
+  c.fillStyle = "#171412"; c.fillRect(0, 0, w, h);
+  const [gx, gy, gr, gb] = u.uGlass, [cx, cy] = u.uCore; const crack = (x) => cy + 46 * u.uSmall - (x - cx) * 0.16 + Math.sin((x - cx) * 0.009) * 22;
+  c.save(); c.fillStyle = "#231e1b"; c.beginPath(); c.roundRect(gx, gy, gr - gx, gb - gy, 28); c.fill(); c.beginPath(); c.rect(0, 0, gx, h); c.roundRect(gx, gy, gr - gx, gb - gy, 28); c.clip();
   u.uThread.forEach((th, i) => { if (!th[3]) return;
     for (const past of [0, 1]) { c.strokeStyle = th[2] && u.uFail && past ? "#ece5d81c" : "#ece5d8cc"; c.lineWidth = 1.5; c.beginPath(); let open = false;
       for (let x = th[0]; x <= w; x += 5) { if ((x > cx) !== Boolean(past)) continue; const inside = x > gx; const slip = inside && path(th, i, x, u, w) > crack(x) ? u.uSlip * 16 : 0;
-        const y = path(th, i, inside ? x + (((x - gx) % u.uFlute) / u.uFlute - 0.5) * -40 : x, u, w) + slip; open ? c.lineTo(x, y) : c.moveTo(x, y); open = true; } c.stroke(); } });
-  const glow = c.createRadialGradient(cx, cy, 0, cx, cy, 90 * u.uSmall); glow.addColorStop(0, "#ff3b26"); glow.addColorStop(0.25, "#ff3b26aa"); glow.addColorStop(1, "#ff3b2600");
+        const y = path(th, i, inside ? x - Math.sin(((x - gx) / u.uFlute) * 2 * Math.PI + Math.PI) * u.uFlute * 0.13 : x, u, w) + slip; open ? c.lineTo(x, y) : c.moveTo(x, y); open = true; } c.stroke(); } });
+  const glow = c.createRadialGradient(cx, cy, 0, cx, cy, 90 * u.uSmall); glow.addColorStop(0, "#dd6b55"); glow.addColorStop(0.25, "#dd6b5588"); glow.addColorStop(1, "#dd6b5500");
   c.fillStyle = glow; c.fillRect(cx - 99, cy - 99, 198, 198);
   c.fillStyle = "#ffffff0b"; for (let x = gx; x < gr; x += u.uFlute) c.fillRect(x, gy, u.uFlute * 0.35, gb - gy);
-  if (u.uCrack) { c.strokeStyle = "#ece5d8"; c.lineWidth = 2; c.beginPath(); for (let x = gx; x <= w; x += 9) c.lineTo(x, crack(x)); c.stroke(); }
+  if (u.uCrack) { c.strokeStyle = "#171412"; c.lineWidth = 7; c.beginPath(); for (let x = gx; x <= w; x += 9) c.lineTo(x, crack(x)); c.stroke(); }
+  c.restore();
 }
 
 const stage = createStage({ canvas: $("scene"), frag: FRAG, read, still });
@@ -71,7 +73,7 @@ function join() {
 function reset() {
   heal(); $("sixth").hidden = true; stage.set({ sixth: 0 });
   say("Your backup plan has the same point of failure", "as your original plan.");
-  $("fact").textContent = "Made-up suppliers. Numbers are the advance each asked for, in thousands."; $("go").textContent = "Fail the hidden part"; step = "whole";
+  $("fact").textContent = "Made-up suppliers. Amounts in thousands."; $("go").textContent = "Fail the hidden part"; step = "whole";
 }
 $("go").addEventListener("click", () => ({ whole: fail, failed: join, joined: fail, end: reset })[step]());
 if (DEMO_URL) { $("demo").href = DEMO_URL; $("demo-row").hidden = false; }
