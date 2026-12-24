@@ -49,6 +49,5 @@ void main(){
     float edge=exp(-(p.x-uGlass.x)/1.2); col+=bone*edge*.25;
     if(uGlass.y>1.) col+=bone*(exp(-(p.y-uGlass.y))+exp(-(uGlass.w-p.y)))*.12;
   }
-  col=1.-exp(-col*1.7); col+=(hash(gl_FragCoord.xy)-.5)*.004;
-  o=vec4(pow(max(col,0.),vec3(1./2.2)),1.);
+  col=pow(1.-exp(-col*1.7),vec3(1./2.2)); o=vec4(col+(hash(gl_FragCoord.xy)-.5)*.012,1.);
 }`;

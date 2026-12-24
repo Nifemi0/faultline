@@ -74,6 +74,6 @@ function reset() {
   $("fact").textContent = "Made-up suppliers. Numbers are the advance each asked for, in thousands."; $("go").textContent = "Fail the hidden part"; step = "whole";
 }
 $("go").addEventListener("click", () => ({ whole: fail, failed: join, joined: fail, end: reset })[step]());
-if (DEMO_URL) { $("demo").href = DEMO_URL; $("demo").hidden = false; }
+if (DEMO_URL) { $("demo").href = DEMO_URL; $("demo-row").hidden = false; }
 say("Your backup plan has the same point of failure", "as your original plan.");
 window.__stage = stage;

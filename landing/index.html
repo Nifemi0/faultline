@@ -10,11 +10,22 @@
 <link rel="preload" href="fonts/redaction.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body id="top">
+<a class="skip" href="#sees">Skip to the explanation</a>
+<nav class="bar" aria-label="Main">
+  <a class="name" href="#top">Faultline</a>
+  <ul id="links">
+    <li><a href="#sees">Who sees what</a></li>
+    <li><a href="#limit">The limit</a></li>
+    <li><a href="#drill">The drill</a></li>
+    <li><a href="#gaps">Gaps</a></li>
+  </ul>
+  <a class="act" href="#top" data-play>Fail the part</a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="links">Menu</button>
+</nav>
 <main>
   <section class="stage" aria-label="Fail the hidden part">
     <canvas id="scene" aria-hidden="true"></canvas>
-    <header><p class="name">Faultline</p><a href="#how">How it works</a></header>
     <h1 id="line" aria-live="polite">Your backup plan has the same point of failure as your original plan.</h1>
     <ul class="suppliers" id="suppliers">
       <li><b>Polder</b><span>optics, Eindhoven</span><em aria-hidden="true">7c1e09</em><strong>18</strong></li>
@@ -30,19 +41,66 @@
     </div>
     <noscript><p class="noscript">This picture needs JavaScript. The explanation below does not.</p></noscript>
   </section>
-  <section class="read" id="how">
-    <h2>Five suppliers look like five separate risks.</h2>
-    <p>Then one factory stops, and three of them stop with it. Nobody saw it coming, because no supplier wants to publish who it relies on.</p>
-    <h2>So they don't have to.</h2>
-    <p>Each supplier submits what it depends on in encrypted form. The contract is written to compare those entries while they stay sealed, using Zama's fully homomorphic encryption. The lender can fail one sealed entry and learn two things: how many suppliers go down, and how much money was behind them. Fewer than three reads as zero. It never learns what the entry was. The picture above shows which three meet. A real lender gets only the count.</p>
-    <h2>One limit on the money.</h2>
-    <p>Faultline is a pool that pays suppliers in advance. No single hidden dependency may carry more than a set amount of the pool. A supplier that would break the limit is offered nothing, and only that supplier can see its offer.</p>
-    <h2>What it can't do</h2>
-    <p>A supplier can leave something out. A verifier can prove that afterwards, not before. A lender working with a dishonest verifier, plus two planted suppliers, can still test guesses about who uses what. Practice failures are limited for good to make that slow.</p>
-    <p class="status">Faultline is a hackathon project. Today it runs on a local simulation of Zama's network, where the logic is real but the encryption isn't. It hasn't run on a public chain yet. <a id="demo" hidden>Open the demo</a></p>
+
+  <section class="part sees" id="sees">
+    <div class="text">
+      <h2><span>Kestrel can read its own list.</span> <span>Nobody else can, unless it agrees.</span></h2>
+      <p>Every supplier names four things it depends on, and unused lines are filled with random numbers. The list is encrypted before it leaves.</p>
+      <div class="views" role="group" aria-label="Look at Kestrel's list as">
+        <button type="button" aria-pressed="false" data-view="own">Kestrel</button>
+        <button type="button" aria-pressed="true" data-view="lender">Lender</button>
+        <button type="button" aria-pressed="false" data-view="verifier">Verifier</button>
+        <button type="button" aria-pressed="false" data-view="public">Public</button>
+      </div>
+      <p class="answer" id="answer" aria-live="polite">The lender can't read any of it.</p>
+    </div>
+    <canvas class="pane" id="pane" aria-hidden="true"></canvas>
+  </section>
+
+  <section class="part limit" id="limit">
+    <h2><span>One hidden part can only carry</span> <span>so much of the money.</span></h2>
+    <div class="carry" id="carry">
+      <div class="load" id="load"></div>
+      <div class="cut" id="cut"><b id="cutlabel"></b></div>
+    </div>
+    <div class="set">
+      <label for="cap">Move the limit</label>
+      <input id="cap" type="range" min="30" max="100" step="1" value="70">
+    </div>
+    <div class="outcome"><p class="big" id="outcome" aria-live="polite"></p><p>Suppliers are checked in order. One that would break the limit is offered zero, and only that supplier can read its offer. Any request above half the limit counts as zero too.</p></div>
+  </section>
+
+  <section class="part drill" id="drill">
+    <h2><span>The lender learns how many fall.</span> <span>Not who, and not why.</span></h2>
+    <dl>
+      <div><dt>3</dt><dd>suppliers go down. If it were one or two, the lender would read zero.</dd></div>
+      <div><dt>71</dt><dd>thousand asked for behind them. The real drill counts what the pool agreed to pay.</dd></div>
+      <div><dt class="sealed" aria-label="Sealed">b2608c</dt><dd>is all that shows for the part itself. There's no way to type in a name and test it.</dd></div>
+    </dl>
+    <p class="after">Drills run out for good. A fixed number is set when the pool opens, so nobody can keep guessing.</p>
+  </section>
+
+  <section class="part gaps" id="gaps">
+    <h2><span>Where it could</span> <span>still crack.</span></h2>
+    <ul>
+      <li><h3>A supplier leaves something out</h3><p>Encryption can't catch a missing name. The verifier can prove it afterwards, not before.</p></li>
+      <li><h3>The lender and verifier work together</h3><p>With two planted suppliers they can test one guess per drill. That's why drills are limited.</p></li>
+      <li><h3>Zama's key holders work together</h3><p>Enough of them could decrypt everything. None of this has run on their network yet. So far the logic works on a local copy, where values are readable.</p></li>
+    </ul>
   </section>
 </main>
-<footer><p>Set in Redaction and Fragment Mono, both under the <a href="fonts/OFL.txt">Open Font License</a>.</p></footer>
+<footer>
+  <div class="foot">
+    <p class="pitch">Find the weak point your suppliers share, without asking them to show it.</p>
+    <div><h2>On this page</h2><ul><li><a href="#sees">Who sees what</a></li><li><a href="#limit">The limit</a></li><li><a href="#drill">The drill</a></li><li><a href="#gaps">Gaps</a></li><li><a href="#top" data-play>Fail the part</a></li></ul></div>
+    <div><h2>Where it stands</h2><ul><li>Contract and tests: done</li><li>Local simulation: working</li><li>BSC testnet: not deployed</li><li>Real encryption: not run yet</li><li id="demo-row" hidden><a id="demo">Open the demo</a></li></ul></div>
+    <div><h2>The project</h2><ul><li><a href="https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon">BNB Privacy Hackathon</a></li><li>Zama track, Confidential Onchain Finance</li><li><a href="https://docs.zama.org">Zama's documentation</a></li></ul><p>Every supplier and number here is made up.</p></div>
+    <div><h2>Credits</h2><ul><li>Redaction, by Jeremy Mickel and Forest Young</li><li>Fragment Mono, by Wei Huang</li><li><a href="fonts/OFL.txt">Open Font License</a></li></ul></div>
+  </div>
+  <p class="wordmark" aria-hidden="true"><span>Faultline</span><span>Faultline</span></p>
+</footer>
 <script type="module" src="main.js"></script>
+<script type="module" src="page.js"></script>
+<script type="module" src="sections.js"></script>
 </body>
 </html>
