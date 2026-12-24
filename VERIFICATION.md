@@ -86,3 +86,17 @@ Mock gas includes the plaintext arithmetic, so it is not an estimate of real gas
 | Big firms unlikely on a public chain | **Agreed**, and stated in README |
 | 2 suppliers x 8 dependencies = 9.2M of 20M; 10 pairwise transactions | **Reproduced exactly: 9,192,000.** Ten transactions follows for 8 dependencies at one pair each. The design here needs 9 for five suppliers with 4 |
 | The version tested had no BSC setup | **Held up.** 0.13.4 has none; 0.14.9 has it |
+
+## First run on BSC testnet, 24 December 2026
+
+| Step | Result |
+|---|---|
+| Zama contracts and limits (`npm run preflight:bsc`) | Present. 20M per transaction, 5M depth, no useful per-block cap, allowlist off |
+| Contract | Deployed: `0x3609a7959e4d4caf45dde598fbad4580076b637a`, 2.7M gas. Source not yet verified on the explorer |
+| Demo pool | `0xcf280142262b22dcbdcf77661665e501383def8e` |
+| Real encryption | Works, 9 to 11 seconds per supplier in Node |
+| Five suppliers sealed, all compared, one drill | Every transaction succeeded |
+| Reading back a value a supplier encrypted | Works, about 5 seconds |
+| Reading back a **computed** value (advance, drill result, token balance) | **Not working yet.** Zama's relayer answers "queued" |
+| Control without Faultline: wrap 5 test dollars in Zama's own token, read the balance | Also "queued", so this contract's logic is not the cause |
+| Public RPC | Some machines lag and give old answers. `web/chain.ts` now reads at the block of its own last transaction and retries |

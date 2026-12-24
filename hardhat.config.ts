@@ -25,6 +25,7 @@ export default defineConfig({
       chainType: "l1",
       chainId: 97,
       url: "https://bsc-testnet.bnbchain.org",
+      gasPrice: 100_000_000n, // the network refuses a smaller tip
       accounts: [configVariable("BSC_TESTNET_PRIVATE_KEY")],
     },
   },

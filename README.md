@@ -4,7 +4,7 @@
 
 A supplier-advance pool with one rule: **no single hidden dependency may carry more than a set amount of the pool's money.** Suppliers submit what they depend on in encrypted form. The contract finds shared dependencies on ciphertext, offers or refuses each advance, and lets the lender run a limited number of "fail this dependency" drills. Money moves in a confidential token (ERC-7984).
 
-Built for the Zama track of the BNB Privacy Hackathon. **Status: complete on a local mock chain. Not deployed. Never run with real encryption.**
+Built for the Zama track of the BNB Privacy Hackathon. **Status: complete on a local mock chain. Deployed on BSC testnet on 24 Dec 2026. Real encryption, sealing and the encrypted comparison run there; the full story has not finished there yet, because computed results have not come back from Zama's testnet (see VERIFICATION.md).**
 
 ![Three of five suppliers collapse](docs/collapse.png)
 
@@ -19,6 +19,7 @@ npm run e2e         # in a second terminal: drives the page in Chromium (needs P
 npm test            # 20 tests; CASES=100 npm test for more random pools
 npm run gate        # the feasibility measurements
 npm run typecheck && npm run build
+npm run live        # the whole story on BSC testnet; needs funded test wallets, see scripts/live.ts
 ```
 
 ## What happens

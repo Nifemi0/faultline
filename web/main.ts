@@ -3,6 +3,7 @@ import "@fontsource/spline-sans-mono/400.css";
 import "./style.css";
 import { keccak256, stringToHex } from "viem";
 import { canonicalize, slotsFor, toId } from "../lib/ids.js";
+import { NEWCOMER, START } from "./story";
 import { CAP, TICKET, connect, type Chain, type Deployment } from "./chain";
 
 type Supplier = {
@@ -11,17 +12,6 @@ type Supplier = {
 };
 type Drill = { seat: number; slot: number; collapsed: bigint; loss: bigint; members: number };
 type Figures = { lent: bigint; worstLoss: bigint; worstCount: bigint; members: number };
-
-// Starting inputs only. Every one can be edited before it is sealed, and nothing below this line
-// depends on which names are shared: outcomes are read back from the contract.
-const START: [string, string[]][] = [
-  ["Harbor Metals", ["GLN: 4012345-000009", "port:NLRTM"]],
-  ["Northgate Circuits", ["cloud:aws/us-east-1", "port:SGSIN", "gln:5412345000013"]],
-  ["Ilara Components", ["gln:4012345000009", "Cloud: Google Cloud / europe-west1"]],
-  ["Osei Packaging", ["port:NGLOS", "cloud:Amazon Web Services/us-east-1"]],
-  ["Vantage Optics", ["gln:40 12345 00000 9", "port:JPYOK", "cloud:azure/westeurope"]],
-];
-const NEWCOMER: [string, string[]] = ["Tidewater Castings", ["port:GHTEM", "cloud:hetzner/hel1"]];
 
 const usd = (v?: bigint) => (v === undefined ? "sealed" : `$${(v / 1_000000n).toLocaleString("en-US")}`);
 const short = (h: string) => `${h.slice(0, 8)}…${h.slice(-4)}`;
@@ -170,7 +160,7 @@ const tryReading = () => run("Asking the access list", async () => {
   for (const [label, handle] of rows) {
     let value = "refused";
     try {
-      const [v] = await chain!.decrypt(who, [handle]);
+      const [v] = await chain!.decryptOnce(who, [handle]);
       value = label.includes("dependency ") && !label.startsWith("Worst") ? `id ${(v as bigint).toString(16)}` : usd(v as bigint);
     } catch (e: any) {
       if (!/not (authorized|allowed)|ACL|permission|unauthori[sz]ed/i.test(`${e.name} ${e.message}`)) throw e;

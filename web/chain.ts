@@ -2,8 +2,8 @@
 // Local: Zama's cleartext mock on chain 31337. BSC testnet: the real relayer and coprocessor.
 import { createPublicClient, createWalletClient, http, parseAbi, type Hex } from "viem";
 import { mnemonicToAccount, type HDAccount } from "viem/accounts";
-import { bscTestnet as bscTestnetViem, hardhat } from "viem/chains";
-import { bscTestnet, defineFhevmChain } from "@fhevm/sdk/chains";
+import { bscTestnet as bscTestnetViem, hardhat, sepolia as sepoliaViem } from "viem/chains";
+import { bscTestnet, defineFhevmChain, sepolia } from "@fhevm/sdk/chains";
 import { createFhevmClient, setFhevmRuntimeConfig } from "@fhevm/sdk/viem";
 import { createFhevmCleartextClient } from "@fhevm/sdk/viem/cleartext";
 import pool from "../artifacts/contracts/Faultline.sol/Faultline.json";
@@ -36,6 +36,7 @@ const LOCAL = defineFhevmChain({
   },
 });
 
+const SEPOLIA = "https://ethereum-sepolia-rpc.publicnode.com";
 // Zama's official test tokens on BSC testnet, from zama-ai/protocol-registry.
 const CUSDC = "0xbD875FBC6048461f703691793049Da082CeF9e78" as const;
 const USDC = "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC" as const;
@@ -48,14 +49,18 @@ export const DRILLS = 12n;
 
 export async function connect(d: Deployment) {
   const isMock = d.chainId === 31337;
-  const chain = isMock ? { ...hardhat, rpcUrls: { default: { http: [d.rpc] } } } : { ...bscTestnetViem, rpcUrls: { default: { http: [d.rpc] } } };
+  const chain = isMock ? { ...hardhat, rpcUrls: { default: { http: [d.rpc] } } } : { ...bscTestnetViem, fees: { maxPriorityFeePerGas: 100_000_000n }, rpcUrls: { default: { http: [d.rpc] } } }; // the network refuses a smaller tip
   const transport = http(d.rpc);
   const pub = createPublicClient({ chain, transport, pollingInterval: isMock ? 60 : 1500 });
   await pub.getChainId();
   setFhevmRuntimeConfig({});
   const fhe: any = isMock
     ? createFhevmCleartextClient({ publicClient: pub as any, chain: LOCAL })
-    : createFhevmClient({ publicClient: pub as any, chain: bscTestnet });
+    : createFhevmClient({
+      publicClient: pub as any, chain: bscTestnet,
+      // Zama records its public key on Ethereum, so the SDK checks the key it downloads against Sepolia.
+      options: { keyVerification: { chain: sepolia, client: createPublicClient({ chain: sepoliaViem, transport: http(SEPOLIA) }) as any } },
+    });
   await fhe.ready;
 
   if (!isMock && !d.mnemonic) throw new Error("deployment.json needs a throwaway testnet mnemonic for the demo accounts");
@@ -64,16 +69,38 @@ export async function connect(d: Deployment) {
   const log: Tx[] = [];
   const names = new Map<string, string>();
 
+  // A public RPC is many machines, and some lag. Reading at the block of our own last transaction means
+  // a machine that has not seen it yet fails, and is asked again, instead of giving an old answer.
+  let head = 0n;
+  const pause = (n: number) => new Promise((done) => setTimeout(done, 700 * n));
+  async function fresh<T>(ask: (at: { blockNumber?: bigint }) => Promise<T>): Promise<T> {
+    for (let n = 1; ; n++) {
+      try { return await ask(head ? { blockNumber: head } : {}); } catch (e: any) {
+        const refused = e.walk?.((x: any) => x.name === "ContractFunctionRevertedError");
+        if (n === 8 || (refused && !/header|not found|unknown block|missing trie/i.test(e.message))) throw e;
+        await pause(n);
+      }
+    }
+  }
+
   async function settle(who: HDAccount, what: string, hash: Hex) {
     const r = await pub.waitForTransactionReceipt({ hash });
+    if (r.blockNumber > head) head = r.blockNumber;
     if (r.status !== "success") throw new Error(`${what} reverted`);
-    const t = await pub.getTransaction({ hash });
+    const t = await fresh(() => pub.getTransaction({ hash }));
     log.unshift({ who: names.get(who.address) ?? "anyone", what, hash, block: r.blockNumber, gas: r.gasUsed, input: t.input });
     return r;
   }
+  /** The nonce and gas come from the same lagging machines, so a send that never left is tried again. */
+  async function send(who: HDAccount, what: string, call: any) {
+    for (let n = 1; ; n++) {
+      let hash: Hex;
+      try { hash = await (call.bytecode ? wallet(who).deployContract(call) : wallet(who).writeContract(call)); } catch (e) { if (isMock || n === 6) throw e; await pause(n); continue; }
+      return settle(who, what, hash);
+    }
+  }
   async function deploy(art: any, args: unknown[], what: string) {
-    const hash = await wallet(accounts[0]).deployContract({ abi: art.abi, bytecode: art.bytecode, args } as any);
-    return (await settle(accounts[0], what, hash)).contractAddress as Hex;
+    return (await send(accounts[0], what, { abi: art.abi, bytecode: art.bytecode, args })).contractAddress as Hex;
   }
 
   let address: Hex;
@@ -83,41 +110,46 @@ export async function connect(d: Deployment) {
   const api = {
     isMock, accounts, names, log, lender, verifier, pub,
     get address() { return address; },
+    /** Carry on with a pool that is already deployed. */
+    use(at: Hex) { address = at; },
 
     /** A fresh pool. Locally this also creates the test token and mints the lender's money. */
     async open() {
       if (isMock) {
         token = await deploy(mock, [], "deploy test token");
-        await settle(lender, "mint", await wallet(lender).writeContract({ address: token, abi: mock.abi, functionName: "mint", args: [lender.address, POOL_MONEY] } as any));
+        await send(lender, "mint", { address: token, abi: mock.abi, functionName: "mint", args: [lender.address, POOL_MONEY] });
       } else {
-        const w = wallet(lender) as any;
-        await settle(lender, "mint USDCMock", await w.writeContract({ address: USDC, abi: TOKENS, functionName: "mint", args: [lender.address, POOL_MONEY] }));
-        await settle(lender, "approve", await w.writeContract({ address: USDC, abi: TOKENS, functionName: "approve", args: [CUSDC, POOL_MONEY] }));
-        await settle(lender, "wrap into cUSDCMock", await w.writeContract({ address: CUSDC, abi: TOKENS, functionName: "wrap", args: [lender.address, POOL_MONEY] }));
+        await send(lender, "mint USDCMock", { address: USDC, abi: TOKENS, functionName: "mint", args: [lender.address, POOL_MONEY] });
+        await send(lender, "approve", { address: USDC, abi: TOKENS, functionName: "approve", args: [CUSDC, POOL_MONEY] });
+        await send(lender, "wrap into cUSDCMock", { address: CUSDC, abi: TOKENS, functionName: "wrap", args: [lender.address, POOL_MONEY] });
       }
       address = await deploy(pool, [verifier.address, token, CAP, DRILLS], "deploy Faultline");
-      await settle(lender, "setOperator", await wallet(lender).writeContract({ address: token, abi: mock.abi, functionName: "setOperator", args: [address, 2 ** 47] } as any));
+      await send(lender, "setOperator", { address: token, abi: mock.abi, functionName: "setOperator", args: [address, 2 ** 47] });
       const e = await api.encrypt(lender, [{ type: "euint64", value: POOL_MONEY }]);
       await api.write(lender, "fund", [e.encryptedValues[0], e.inputProof]);
     },
     async write(who: HDAccount, fn: string, args: unknown[] = []) {
       // Simulating first turns a revert into a named error instead of a failed transaction.
-      const { request } = await pub.simulateContract({ address, abi: pool.abi, functionName: fn, args, account: who } as any);
-      return settle(who, fn, await wallet(who).writeContract(request as any));
+      await fresh((at) => pub.simulateContract({ address, abi: pool.abi, functionName: fn, args, account: who, ...at } as any));
+      return send(who, fn, { address, abi: pool.abi, functionName: fn, args });
     },
-    read: (fn: string, args: unknown[] = []) => pub.readContract({ address, abi: pool.abi, functionName: fn, args } as any) as Promise<any>,
+    read: (fn: string, args: unknown[] = []) => fresh((at) => pub.readContract({ address, abi: pool.abi, functionName: fn, args, ...at } as any)) as Promise<any>,
     async balanceOrZero(who: HDAccount) {
-      const h = (await pub.readContract({ address: token, abi: mock.abi, functionName: "confidentialBalanceOf", args: [who.address] } as any)) as Hex;
+      const h = (await fresh((at) => pub.readContract({ address: token, abi: mock.abi, functionName: "confidentialBalanceOf", args: [who.address], ...at } as any))) as Hex;
       return BigInt(h) === 0n ? 0n : api.balance(who);
     },
     async balance(who: HDAccount) {
-      const h = (await pub.readContract({ address: token, abi: mock.abi, functionName: "confidentialBalanceOf", args: [who.address] } as any)) as Hex;
+      const h = (await fresh((at) => pub.readContract({ address: token, abi: mock.abi, functionName: "confidentialBalanceOf", args: [who.address], ...at } as any))) as Hex;
       return (await api.decrypt(who, [h], token))[0] as bigint;
     },
     encrypt: (who: HDAccount, values: Value[]) => fhe.encryptValues({ values, contractAddress: address, userAddress: who.address }),
 
-    /** User decryption: `who` signs a permit and the access list decides. Throws if not allowed. */
-    async decrypt(who: HDAccount, handles: Hex[], contract = address): Promise<(bigint | boolean)[]> {
+    /** User decryption: `who` signs a permit and the access list decides. Throws if not allowed.
+     *  A fresh value can take a moment to become readable, so a refusal is only believed after `tries`. */
+    async decrypt(who: HDAccount, handles: Hex[], contract = address, tries = isMock ? 1 : 5): Promise<(bigint | boolean)[]> {
+      for (let n = 1; ; n++) try { return await api.decryptOnce(who, handles, contract); } catch (e) { if (n >= tries) throw e; await pause(n * 2); }
+    },
+    async decryptOnce(who: HDAccount, handles: Hex[], contract = address): Promise<(bigint | boolean)[]> {
       const transportKeyPair = await fhe.generateTransportKeyPair();
       // A local chain that mines many blocks runs ahead of the wall clock, and the SDK rejects a future start.
       const now = Math.min(Number((await pub.getBlock()).timestamp), Math.floor(Date.now() / 1000));
