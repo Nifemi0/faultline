@@ -262,6 +262,7 @@ const payout = () => run("payout", "Setting every advance aside in one step", as
 const asker = () => (viewer === "lender" ? chain!.lender : viewer === "verifier" ? chain!.verifier : viewer === "stranger" ? chain!.accounts[8] : account(suppliers[Number(viewer)]));
 const tryReading = () => run("tryReading", "Asking the access list", async () => {
   const c = chain!, who = asker(), target = suppliers[0];
+  readings?.forEach((x) => (x.value = undefined)); // the last answers do not count for this question
   const r = await c.read("reportAt", [(await c.read("reportCount")) - 1n]);
   readings = [
     ...target.handles.map((handle, i) => ({ label: `${target.name}, dependency ${i + 1}`, handle, id: true })),
@@ -432,7 +433,7 @@ function page() {
       <section class="read"><h2>Try to read it</h2><p>Pick anyone and ask for ${target}'s data. The contract's access list answers.</p>
         <div class="ask"><select aria-label="Who is asking">${askers().map(([id, name]) => `<option value="${id}" ${id === viewer ? "selected" : ""}>${esc(name)}</option>`).join("")}</select>${button("tryReading", "Ask", "quiet", !!busy || !reports.length)}</div>
         <div class="heard" role="status" aria-atomic="true">${heard()}</div>
-        ${readings ? `<table class="answers"><tbody>${readings.map((x) => `<tr class="${!x.value ? "" : x.value === "refused" ? "no" : "yes"}"><th scope="row">${esc(x.label)}</th><td><code>${short(x.handle)}</code></td><td>${esc(x.value ?? "…")}</td></tr>`).join("")}</tbody></table>` : ""}
+        ${readings ? `<table class="answers"><tbody>${readings.map((x) => `<tr class="${!x.value ? "" : x.value === "refused" ? "no" : "yes"}"><th scope="row">${esc(x.label)}</th><td><code>${short(x.handle)}</code></td><td>${esc(x.value ?? (busy ? "…" : "no answer"))}</td></tr>`).join("")}</tbody></table>` : ""}
       </section>
       <section class="ledger ${whole ? "whole" : ""}"><h2>What the chain shows</h2><p>${live ? "Encrypted handles, proofs and salted hashes: no name and no amount in plain sight. Who took part, in what order and when is public. And with this demo's public keys, anyone can decrypt the rest." : "On this mock the call data also carries the plain values. On BSC testnet it carries ciphertext and a proof."}</p>
         <ol tabindex="0" aria-label="Transactions, newest first">${log.map((t) => `<li data-key="${t.hash}"><code>${short(t.hash)}</code><span>${esc(t.what)}</span><span>${esc(t.who)}</span><span>block ${t.block}</span></li>`).join("") || "<li>No transactions yet.</li>"}</ol>
