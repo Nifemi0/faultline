@@ -263,6 +263,7 @@ console.log("The story, by touch on a small phone");
   v.refuse = (call) => call?.method === "eth_call"; const before = v.problems.length;
   await v.press('[data-do="tryReading"]'); await page.waitForTimeout(60); await v.idle();
   assert.match(await page.locator(".heard").innerText(), /did not go through/); assert.ok(await inView(".heard strong"));
+  assert.match(await v.say(), /3 of 6 collapse/, "and the story keeps its sentence");
   v.refuse = () => false; v.problems.length = before;
 
   await page.evaluate(() => scrollTo(0, 0));
