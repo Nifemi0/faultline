@@ -66,7 +66,7 @@ async function visit(options, at = { chainId: 31337, rpc: RPC }) {
   v.shot = async (name, full = false) => { if (dir) { await page.waitForTimeout(900); await page.screenshot({ path: `${dir}/${++shots}-${name}.png`, fullPage: full }); } };
   v.ask = async (who) => { await page.selectOption("select", { label: who }); await v.act("tryReading"); return page.locator("tr.yes").count(); };
   v.start = async () => { await page.goto(URL_); await page.waitForSelector('[data-do="sealFive"]:not([aria-disabled])', { timeout: 60000 }); };
-  v.fits = async (when) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll ${when}`);
+  v.fits = async (when) => assert.deepEqual(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll(".figures dd, .answers td, .acts button")].filter((e) => e.scrollWidth > e.clientWidth).map((e) => `${e.tagName} ${e.innerText.slice(0, 30)}`)), [], `nothing sticks out sideways ${when}`);
   v.done = async () => { assert.deepEqual(v.problems, []); await context.close(); };
   return v;
 }
@@ -256,7 +256,7 @@ console.log("The story, by touch on a small phone");
   // The answer to "Ask" appears next to it.
   await page.selectOption("select", { label: "Lender" });
   await v.press('[data-do="tryReading"]');
-  assert.ok(await inView(".heard")); await v.idle();
+  assert.match(await page.locator(".heard").innerText(), /^Asking/); assert.ok(await inView(".heard")); await v.idle();
   assert.match(await page.locator(".heard").innerText(), /Lender can read 2 of these 7/);
   assert.ok(await inView(".heard")); assert.equal(await page.locator("tr.no").count(), 5);
   await v.shot("phone-lender-refused");
