@@ -4,7 +4,7 @@
 
 A supplier-advance pool with one rule: **no single hidden dependency may carry more than a set amount of the pool's money.** Suppliers submit what they depend on in encrypted form, and a verifier checks it against documents. The contract finds shared dependencies on ciphertext, offers or refuses each advance, and lets the lender run at most three "fail this dependency" drills. Money moves in a confidential token (ERC-7984).
 
-Built for the Zama track of the BNB Privacy Hackathon. **Status: complete on a local mock chain. The pool on BSC testnet (`0x3609…637a`, 24 Dec 2026) is the old version of this contract, which let a lender work out single advances. It must be deployed again before anybody uses it.** What has and has not been seen on testnet is in VERIFICATION.md.
+Built for the Zama track of the BNB Privacy Hackathon. **Status: the full story ran on BSC testnet with real encryption on 25 December 2026, but with the old version of this contract (`0x3609…637a`), which let a lender work out single advances. The present contract is complete on a local mock chain and must be deployed before anybody uses it.** What has and has not been seen on testnet is in VERIFICATION.md.
 
 ![Three of five suppliers collapse](docs/collapse.png)
 

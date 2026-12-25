@@ -178,4 +178,18 @@ These are about the contract that is now on BSC testnet, not the one in this rep
 | Probe (`npm run probe`), 20:30 UTC: a separate contract that adds 17 and 25 and stores the constant 7 | Transaction succeeded; none of the answers came back, not even the constant. So the network was not finishing any computation for us, whatever the contract |
 | Has it worked for others? | Yes: another entry, cyberhooman/quietdesk, publishes decrypted results from this network dated 16 December 2026 |
 | Cause | **Confirmed by Zama.** status.zama.org, 24 December 2026, 19:20 UTC: "Decryption of recently created values on BNB testnet is currently delayed and may time out. We have identified the cause, a fix is being rolled out" |
-| 25 December, 05:38 UTC | The same notice was still the newest entry in Zama's status feed. No "resolved" yet |
+| 25 December, 05:38 UTC | The same notice was still the newest entry in Zama's status feed. No "resolved" yet. Results came back later that morning, see below |
+
+## Full run on BSC testnet, 25 December 2026, with the old contract
+
+Zama's network started returning results again. `npm run probe` printed 17 + 25 = 42, and `npm run live` then finished the pool begun the day before, with every check passing. Transactions of this session are in `docs/testnet-run.json`.
+
+| Step | Result read back from the contract |
+|---|---|
+| Fail a hidden dependency, five suppliers | 3 of 5 fall |
+| Add Tidewater Castings, an independent supplier, and rerun | 3 of 6 fall |
+| Lender, then another supplier, tries to read Harbor Metals' identifier | Both refused |
+| Payments, in test money | Harbor, Northgate, Ilara, Osei and Tidewater hold 100,000 each. Vantage, the third on the shared dependency, holds 0 |
+| Time and cost | 219 seconds, 30 transactions, 15.3M gas, about 0.0015 tBNB at the minimum fee. This leaves out the first five seals and comparisons, done the day before |
+
+Zama's status page still said "Degraded" at the time. Not done yet: the browser page on BSC testnet, and source verification on the explorer.
