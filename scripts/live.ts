@@ -36,7 +36,7 @@ if (!local) {
   const chain = { id: 97, name: "BSC testnet", nativeCurrency: { name: "tBNB", symbol: "tBNB", decimals: 18 }, rpcUrls: { default: { http: [rpc] } }, fees: { maxPriorityFeePerGas: 100_000_000n } };
   const payer = createWalletClient({ account: privateKeyToAccount(process.env.BSC_TESTNET_PRIVATE_KEY as Hex), chain, transport: http(rpc) });
   for (const [i, a] of c.accounts.slice(0, 8).entries()) {
-    const want = parseEther(i === 0 ? "0.012" : "0.0008");
+    const want = parseEther(i === 0 ? "0.0082" : "0.00045"); // a full story used 0.0067 and 0.00024 at the minimum fee
     const has = await c.pub.getBalance({ address: a.address });
     if (has * 2n < want) await c.pub.waitForTransactionReceipt({ hash: await payer.sendTransaction({ to: a.address, value: want - has }) });
   }
