@@ -9,18 +9,19 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23231e1b'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23dd6b55'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<noscript><style>#go, .act, .phone, .views, #pane, #carry, #cap { display: none !important; } .bar ul { display: flex !important; }</style></noscript>
 </head>
 <body id="top">
 <a class="skip" href="#how">Skip to the explanation</a>
 <nav class="bar" aria-label="Main">
   <a class="name" href="#top">Faultline</a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="links">Menu</button>
   <ul id="links">
     <li><a href="#how">How it works</a></li>
     <li><a href="#proof">What's proven</a></li>
     <li class="phone"><a href="#top" data-play>Fail the part</a></li>
   </ul>
   <a class="act" href="#top" data-play>Fail the part</a>
-  <button class="menu" type="button" aria-expanded="false" aria-controls="links">Menu</button>
 </nav>
 <main>
   <section class="stage" aria-label="Fail the hidden part">
@@ -38,7 +39,7 @@
       <button id="go" type="button">Fail the hidden part</button>
       <p id="fact">Made-up suppliers. Amounts in thousands.</p>
     </div>
-    <noscript><p class="noscript">This picture needs JavaScript. The explanation below does not.</p></noscript>
+    <noscript><p class="noscript">The moving picture needs JavaScript. The explanation below does not.</p></noscript>
   </section>
 
   <section class="part" id="how">
@@ -53,14 +54,15 @@
           <button type="button" aria-pressed="false" data-view="public">Public</button>
         </div>
         <p class="say" id="answer" aria-live="polite">Not the lender. A drill tells it how many fall and how much money is behind them.</p>
-        <canvas class="pane" id="pane" aria-hidden="true"></canvas>
+        <div class="pane" id="pane" data-sealed aria-hidden="true"><canvas></canvas><canvas></canvas></div>
       </div>
       <div class="half weigh">
         <h3>How much can rest on one part?</h3>
-        <p class="say" id="outcome" aria-live="polite"></p>
+        <p class="say" id="outcome" aria-live="polite">With a limit of 70 thousand, Kestrel and Anwar are paid 56. Ibeji's 15 would pass the limit, so it is offered zero.</p>
         <div class="carry" id="carry">
           <div class="load" id="load"></div>
-          <div class="cut" id="cut"><b id="cutlabel"></b></div>
+          <div class="cut" id="cut"></div>
+          <b id="cutlabel"></b>
         </div>
         <label class="hide" for="cap">Move the limit</label>
         <input id="cap" type="range" min="30" max="100" step="1" value="70">
@@ -70,17 +72,17 @@
 
   <section class="part proof" id="proof">
     <div>
-      <h2><span>It works on a local copy.</span> <span>Not on the real network yet.</span></h2>
+      <h2><span>It works on a local copy.</span> <span>Not finished on the real network yet.</span></h2>
       <dl>
         <div><dt>Done</dt><dd>Contract, tests, local simulation</dd></div>
-        <div><dt>Next</dt><dd>BSC testnet, real encryption</dd></div>
+        <div><dt>Next</dt><dd>The full story on BSC testnet</dd></div>
       </dl>
     </div>
     <div>
       <details><summary>How is the limit decided?</summary><p>Suppliers are checked in order. One that would break the limit is offered zero, and only that supplier can read its offer. Any request above half the limit counts as zero too.</p></details>
-      <details><summary>Can the lender guess a name?</summary><p>There's no way to type in a name and test it, and a pool gets a fixed number of drills. If only one or two suppliers fall, the lender reads zero.</p></details>
-      <details><summary>What if a supplier leaves something out?</summary><p>Encryption can't catch a missing name. The verifier can prove it afterwards, not before.</p></details>
-      <details><summary>What if people team up?</summary><p>A lender, the verifier and two planted suppliers could test one guess per drill, which is why drills are limited. Enough of Zama's key holders together could decrypt everything.</p></details>
+      <details><summary>Can the lender guess a name?</summary><p>There's no way to type in a name and test it, and a pool gets three drills at most. If only one or two suppliers fall, the lender reads zero.</p></details>
+      <details><summary>What if a supplier leaves something out?</summary><p>Encryption can't catch a missing name. The verifier checks every list against documents before anything is compared. A name missing from both still gets through.</p></details>
+      <details><summary>What if people team up?</summary><p>The verifier reads every list, so it has to be independent. Working with the lender, it could pass on everything. So could enough of Zama's key holders together.</p></details>
     </div>
   </section>
 </main>
@@ -94,7 +96,8 @@
     </ul>
     <ul>
       <li>Every supplier and number here is made up.</li>
-      <li>Set in Instrument Sans, by Rodrigo Fuenzalida and Jordan Egstad. <a href="fonts/OFL.txt">Open Font License</a></li>
+      <li>Set in Instrument Sans, by Rodrigo Fuenzalida and Jordan Egstad.</li>
+      <li><a href="fonts/OFL.txt">Open Font License</a></li>
     </ul>
   </div>
   <div class="sealed-name" id="name" aria-hidden="true"><canvas></canvas><canvas></canvas></div>

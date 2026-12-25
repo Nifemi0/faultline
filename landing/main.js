@@ -6,21 +6,22 @@ const DEMO_URL = ""; // the public demo address, once there is one. The link sta
 const $ = (id) => document.getElementById(id);
 const rows = [...$("suppliers").children];
 let threads = [];
-const narrow = matchMedia("(max-width: 900px), (max-aspect-ratio: 1/1)"); // same rule as style.css
+const narrow = matchMedia("(max-width: 900px), (max-aspect-ratio: 1/1)"), side = matchMedia("(max-height: 600px) and (min-aspect-ratio: 5/4)"); // same rules as style.css
 
 function read(v, t, w, h) {
-  const base = $("scene").getBoundingClientRect(); const tall = narrow.matches;
+  const base = $("scene").getBoundingClientRect(); const flat = side.matches, tall = narrow.matches && !flat, small = tall || flat; // flat: a phone on its side
   const box = $("suppliers").getBoundingClientRect();
   const edge = Math.min(64, Math.max(20, innerWidth * 0.044));
-  const top = tall ? box.top - base.top - 22 : 92, bottom = tall ? box.bottom - base.top + 22 : h - 34;
-  const glass = [tall ? w * 0.47 : w * 0.45, top, w - edge, bottom];
+  const over = tall ? Math.min(22, $("go").getBoundingClientRect().top - box.bottom - 8) : 0; // the glass is a little taller than the list, but clear of the button
+  const top = tall ? box.top - base.top - over : flat ? 74 : 92, bottom = tall ? box.bottom - base.top + over : h - (flat ? 16 : 34);
+  const glass = [tall ? w * 0.47 : flat ? box.right - base.left + 36 : w * 0.45, top, w - edge, bottom];
   const core = [glass[0] + (glass[2] - glass[0]) * 0.54, (top + bottom) / 2];
   threads = rows.map((li, i) => {
     if (li.hidden) return [0, 0, 0, 0];
-    const r = li.getBoundingClientRect(); const y = tall ? r.top - base.top + 12 : r.top - base.top + r.height / 2;
+    const r = li.getBoundingClientRect(); const y = small ? r.top - base.top + 12 : r.top - base.top + r.height / 2;
     return [r.right - base.left + 10, y, li.hasAttribute("data-hit") ? 1 : 0, i === 5 ? v.sixth : 1];
   });
-  return { uThread: threads, uGlass: glass, uCore: core, uFail: v.fail, uCrack: v.crack, uSlip: v.slip, uFlute: tall ? 27 : 46, uSmall: tall ? 0.6 : 1, uStill: calm.matches ? 1 : 0 };
+  return { uThread: threads, uGlass: glass, uCore: core, uFail: v.fail, uCrack: v.crack, uSlip: v.slip, uFlute: small ? 27 : 46, uSmall: small ? 0.6 : 1, uStill: calm.matches ? 1 : 0 };
 }
 
 /** The same path the shader draws, for the still version. */

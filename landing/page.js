@@ -3,7 +3,8 @@ import { headline } from "./stage.js";
 
 const root = document.documentElement; root.classList.add("js");
 const bar = document.querySelector(".bar"), toggle = document.querySelector(".menu"), links = [...bar.querySelectorAll("ul a:not([data-play])")];
-const open = (on) => { toggle.setAttribute("aria-expanded", String(on)); toggle.textContent = on ? "Close" : "Menu"; root.classList.toggle("menu-open", on); };
+const behind = document.querySelectorAll(".skip, main, footer"); // covered by the open menu, so out of reach of Tab and screen readers too
+const open = (on) => { toggle.setAttribute("aria-expanded", String(on)); toggle.textContent = on ? "Close" : "Menu"; root.classList.toggle("menu-open", on); behind.forEach((el) => { el.inert = on; }); };
 toggle.addEventListener("click", () => open(toggle.getAttribute("aria-expanded") !== "true"));
 links.forEach((a) => a.addEventListener("click", () => open(false)));
 addEventListener("keydown", (e) => { if (e.key === "Escape" && root.classList.contains("menu-open")) { open(false); toggle.focus(); } });
