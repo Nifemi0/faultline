@@ -249,15 +249,26 @@ describe("money nobody collects", () => {
     await reverts(p.c.write.lapse([at(s[5])]), "AssessmentPending");
   }));
 
-  it("gives a full 90 days again when new money is set aside", w.rewind(async () => {
+  // Money can come within reach of a settlement in three ways. Each time the supplier gets its full 90 days.
+  const newcomer = [{ ids: only(), requested: T }];
+  const ways: Record<string, [bigint, (p: Pool) => Promise<unknown>, (p: Pool) => Promise<unknown>]> = {
+    "a deposit": [T, async () => {}, (p) => p.fund(PLENTY)],
+    "a newcomer": [PLENTY, async () => {}, (p) => p.join(newcomer)],
+    "a release of repayments": [5n * T, async (p) => { for (const i of [0, 1, 2]) await p.claim(s[i]); await p.join(newcomer); await p.settle(); }, async (p) => { for (const i of [0, 1, 2]) await p.repay(s[i], T); await p.release(); }],
+  };
+  for (const [way, [first, prepare, more]] of Object.entries(ways)) it(`gives a full 90 days when ${way} lets a later settlement set money aside`, w.rewind(async () => {
     const p = await assessed();
-    await p.settle(); // the pool is empty
-    await w.wait(89 * DAY);
-    await p.fund(PLENTY);
+    await p.fund(first);
     await p.settle();
+    await prepare(p);
+    const last = way === "a deposit" ? s[0] : s[5]; // the supplier that has to wait
     await w.wait(89 * DAY);
-    await reverts(p.lapse(s[0]), "TooEarly");
-    assert.equal(await change(s[0], () => p.claim(s[0])), T);
+    await more(p);
+    await p.settle();
+    assert.equal((await p.mine(last)).owed, T);
+    await w.wait(89 * DAY);
+    await reverts(p.lapse(last), "TooEarly");
+    assert.equal(await change(last, () => p.claim(last)), T);
   }));
 });
 
@@ -284,34 +295,55 @@ describe("a token that calls back", () => {
 });
 
 describe("who can read what", () => {
-  it("lets every stored value be read by exactly the accounts in the README table", async () => {
-    const p = await paid(undefined, [0, 1, 2]);
-    await p.drill(0);
-    await p.report();
-    await p.join([{ ids: only(X), requested: T }]);
-    for (const i of [0, 1, 3]) await p.repay(s[i], T / 4n);
-    await p.release();
-    await p.settle();
-    await p.repay(s[0], 1n);
-
-    const people: Record<string, string> = { lender: at(lender), verifier: at(verifier), owner: at(s[0]), other: at(s[1]), refused: at(s[2]), stranger: at(s[10]), token: w.token.address };
-    const readers = async (h: any) => {
-      assert.notEqual(BigInt(h), 0n);
-      assert.equal(await w.allowed(h, p.c.address), true, "the contract itself must keep access");
-      assert.equal(await w.isPublic(h), false);
-      const yes = await Promise.all(Object.values(people).map((a) => w.allowed(h, a as any)));
-      return Object.keys(people).filter((_, i) => yes[i]);
-    };
+  it("lets every stored value be read by exactly the accounts in the README table, after every step", w.rewind(async () => {
+    const p = await assessed(undefined, [0, 1, 2]); // supplier 2 is refused
     const c = p.c.read;
-    const me = [at(s[0])];
-    for (const h of await c.idHandles(me)) assert.deepEqual(await readers(h), ["verifier", "owner"]);
-    for (const get of ["advanceHandle", "dueHandle", "owedHandle", "drawnHandle"]) assert.deepEqual(await readers(await c[get](me)), ["owner"], get);
-    assert.deepEqual(await readers(await c.hitHandle([0n, me[0]])), ["owner"]);
-    for (const secret of ["requested", "weight"]) assert.deepEqual(await readers(await p.memberHandle(s[0], secret)), [], secret);
-    const [d, r] = [await c.drillAt([0n]), await c.reportAt([0n])];
-    for (const h of [d.collapsed, d.loss, r.lent, r.peakLoss, r.peakCount]) assert.deepEqual(await readers(h), ["lender"]);
-    for (const secret of ["_free", "_incoming", "_peakLoss", "_peakOthers", "_carried", "_crowded", "_others"]) assert.deepEqual(await readers(await p.handle(secret)), [], secret);
-  });
+    const who: Record<string, string> = { lender: at(lender), verifier: at(verifier), stranger: at(s[10]), token: w.token.address };
+    for (let i = 0; i < 6; i++) who[i] = at(s[i]);
+    let checked = 0;
+    const readable = async (what: string, h: any, ...expected: string[]) => {
+      assert.notEqual(BigInt(h), 0n, what);
+      assert.equal(await w.allowed(h, p.c.address), true, `the contract itself must keep access: ${what}`);
+      assert.equal(await w.isPublic(h), false, what);
+      const yes = await Promise.all(Object.values(who).map((a) => w.allowed(h, a as any)));
+      assert.deepEqual(Object.keys(who).filter((_, i) => yes[i]).sort(), expected.sort(), what);
+      checked++;
+    };
+    const everything = async (step: string) => {
+      const [drills, reports] = [Number(await c.drillCount()), Number(await c.reportCount())];
+      for (const [i, x] of p.members.entries()) {
+        for (const h of await c.idHandles([at(x)])) await readable(`${step}: identifiers of ${i}`, h, "verifier", `${i}`);
+        for (const get of ["advanceHandle", "dueHandle", "owedHandle", "drawnHandle"]) await readable(`${step}: ${get} of ${i}`, await c[get]([at(x)]), `${i}`);
+        for (const secret of ["requested", "weight"]) await readable(`${step}: ${secret} of ${i}`, await p.memberHandle(x, secret));
+        if (drills && i < 5) await readable(`${step}: outcome of ${i}`, await c.hitHandle([0n, at(x)]), `${i}`);
+      }
+      const shown = [];
+      for (let k = 0; k < drills; k++) { const d = await c.drillAt([BigInt(k)]); shown.push(d.collapsed, d.loss); }
+      for (let k = 0; k < reports; k++) { const r = await c.reportAt([BigInt(k)]); shown.push(r.lent, r.peakLoss, r.peakCount); }
+      for (const h of shown) await readable(`${step}: a figure for the lender`, h, "lender");
+      for (const secret of ["_free", "_incoming", "_peakLoss", "_peakOthers", "_carried", "_crowded", "_others"]) {
+        const h = await p.handle(secret);
+        await readable(`${step}: ${secret}`, h, ...(shown.includes(h) ? ["lender"] : [])); // the peak it was shown, until there is a new one
+      }
+    };
+    const steps: [string, () => Promise<unknown>][] = [
+      ["assessNext", async () => {}],
+      ["drill", () => p.drill(0)],
+      ["report", () => p.report()],
+      ["fund", () => p.fund(PLENTY)],
+      ["settle", () => p.settle()],
+      ...[0, 1, 2, 3, 4].map((i): [string, () => Promise<unknown>] => [`claim by ${i}`, () => p.claim(s[i])]),
+      ["repay", () => p.repay(s[0], T / 4n)],
+      ["a newcomer", () => p.join([{ ids: only(X), requested: T }])],
+      ["withdraw", () => p.withdraw(5n)],
+      ["more repayments", async () => { for (const i of [1, 3]) await p.repay(s[i], T / 4n); }],
+      ["releaseRepayments", () => p.release()],
+      ["the second settle", () => p.settle()],
+      ["lapse", async () => { await w.wait(90 * DAY); await p.lapse(s[5]); }],
+    ];
+    for (const [step, act] of steps) { await act(); await everything(step); }
+    assert.ok(checked > 1000, `${checked}`);
+  }));
 
   it("really refuses the others, also through a decryption request", async () => {
     const p = await assessed(undefined, [0, 1, 2]);

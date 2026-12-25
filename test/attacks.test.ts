@@ -231,11 +231,20 @@ describe("still open, and said so in the README", () => {
   });
 
   it("OPEN: the advance of a supplier that joins alone is the difference between two totals", async () => {
-    const p = await paid(Array(5).fill(T));
+    const p = await paid(Array(5).fill(T / 4n), [0, 1, 2]);
     const { lent } = await p.report();
-    await p.join([{ ids: only(), requested: 43_210n * M }]);
+    const before = await p.drill(0);
+    await p.join([{ ids: only(X), requested: 43_210n * M }]);
     assert.equal(await watch(p, () => p.settle()), -43_210n * M);
     assert.equal((await p.report()).lent - lent, 43_210n * M);
+    const after = await p.drill(0);
+    assert.deepEqual([after.collapsed - before.collapsed, after.loss - before.loss], [1n, 43_210n * M], "and two drills show that it is in the group");
+  });
+
+  it("OPEN: suppliers that join together show as one sum, unless one of them tells the lender its own", async () => {
+    const p = await paid(Array(5).fill(T));
+    await p.join([31_000n, 43_210n].map((x) => ({ ids: only(), requested: x * M })));
+    assert.equal(await watch(p, () => p.settle()), -74_210n * M);
   });
 
   it("OPEN: a repayment that nobody joins shows after 30 days", w.rewind(async () => {
@@ -243,6 +252,18 @@ describe("still open, and said so in the README", () => {
     await p.repay(s[2], 12_345n * M);
     await w.wait(30 * DAY);
     assert.equal(await watch(p, () => p.release()), 12_345n * M);
+  }));
+
+  it("OPEN: money that a supplier never collects shows 120 days after the settlement", w.rewind(async () => {
+    const p = await w.pool();
+    await p.join(five([T, T, 54_321n * M, T, T]));
+    await p.fund(1_000_000n * M);
+    await p.settle();
+    for (const i of [0, 1, 3, 4]) await p.claim(s[i]);
+    await w.wait(90 * DAY);
+    assert.equal(await watch(p, () => p.lapse(s[2])), 0n, "not at once");
+    await w.wait(30 * DAY);
+    assert.equal(await watch(p, () => p.release()), 54_321n * M);
   }));
 
   it("OPEN: two suppliers who work with the lender can fill a batch and leave the third amount bare", async () => {
@@ -255,7 +276,9 @@ describe("still open, and said so in the README", () => {
   it("OPEN: a drill that returns a figure shows that the slot's owner is in the group", async () => {
     const p = await w.pool();
     await p.join(five(Array(5).fill(T / 4n), [0, 2, 4]));
-    assert.equal((await p.drill(2 * 4)).collapsed, 3n); // so supplier 3 is one of the three
+    const { id, collapsed } = await p.drill(2 * 4);
+    assert.equal(collapsed, 3n); // so supplier 3 is one of the three
+    assert.equal(await p.bool(await p.c.read.hitHandle([id, at(s[0])]), s[0]), true); // and supplier 1, if it works with the lender, can say with what
     assert.equal((await p.drill(1 * 4)).collapsed, 0n);
   });
 

@@ -1,6 +1,78 @@
 # Verification
 
-Checked 24 December 2026. "Search extract" means the page itself was unreachable from here and I read quoted extracts in search results. Those are weaker than reading the page.
+Checked 24 and 25 December 2026. "Search extract" means the page itself was unreachable from here and I read quoted extracts in search results. Those are weaker than reading the page.
+
+## The present contract, 25 December 2026
+
+A security review on 24 December found that the first version let a lender work out single advances and guess names. This section is about the contract that replaces it. It ran on a local mock chain only. **The pools on BSC testnet still hold the first version and must be deployed again** (see "First run on BSC testnet" below).
+
+### Tests run
+
+- `CASES=100 npm test`: 90 of 90 passed. 100 random pools of 5 to 8 suppliers went through joining, drills, reports, deposits, settlements, collections, repayments, releases and lapses in random order. After every move every value was compared with the plaintext model, and the books had to match what the pool holds. Among them: 35 advances refused by the covenant, 21 drills that returned a figure, 16 settlements that found too little money, 66 batches of repayments released. `SEED` picks other pools; a failure prints seed, case and moves.
+- `npm run typecheck`: passed. It now covers the page and all scripts, which it skipped before.
+- `npm run build`: passed.
+- `npm run gate`: same figures as in the table further down.
+- `npm run deploy:local`: the deploy script ran against a local chain, with three drills.
+- `npm run live` with `LOCAL` set, so against a local chain: 60 transactions. Six suppliers, all checked before they were assessed, two drills with three falling, five advances of $100,000 paid and one of zero. The lender and another supplier were refused when they asked for an identifier or an advance.
+- `npm run preflight:bsc`, 25 December: every check passed. It now asks the relayer for its public key the way the SDK does; before, a "not found" answer counted as healthy.
+- **Faults put in on purpose:** 105 small faults, one at a time: 85 in the contract, 20 in the identifier and sending code. At first 101 made a test fail. The other four were two extra read grants, a deadline that did not start again after a deposit, and a transaction that failed on chain and counted as done. Tests were added, and now all 105 are caught.
+- **Not run:** this contract on BSC testnet, with real encryption or real gas. `npm run e2e` was not run for this section, because the page was being changed at the same time.
+
+### What each call costs
+
+A full pool of 8 with 4 slots each, from `npm test`. The test fails if any call uses more than three quarters of a limit.
+
+| Call | HCU | Share of 20M | Depth, of 5M | Mock gas |
+|---|---|---|---|---|
+| `assessNext`, 1st member | 307,032 | 1.5% | 307,000 | 0.72M |
+| 2nd member | 4,412,064 | 22.1% | 1,464,000 | 2.90M |
+| 5th member | 9,026,064 | 45.1% | 1,950,000 | 5.75M |
+| 6th member | 10,564,064 | 52.8% | 2,112,000 | 6.69M |
+| 7th member | 12,102,064 | 60.5% | 2,274,000 | 7.60M |
+| 8th member, **the most expensive call** | 13,640,064 | 68.2% | 2,436,000 | 8.52M |
+| `drill`, 5 members | 6,302,064 | 31.5% | 2,231,000 | 6.83M |
+| `drill`, 8 members | 10,004,064 | 50.0% | 3,377,000 | 8.87M |
+| `report`, 8 members | 1,472,032 | 7.4% | 1,168,000 | 1.23M |
+| `settle`, 8 members | 3,676,032 | 18.4% | 1,500,000 | 3.43M |
+| `claim` | 910,064 | 4.6% | 369,000 | 0.98M |
+| `repay` | 1,291,032 | 6.5% | 588,000 | 1.38M |
+| `releaseRepayments` | 1,226,032 | 6.1% | 162,000 | 1.13M |
+| `fund` | 748,064 | 3.7% | 369,000 | 1.09M |
+| `withdraw` | 952,064 | 4.8% | 573,000 | 1.25M |
+| `lapse` | 324,032 | 1.6% | 162,000 | 0.41M |
+| `submit` | 0 | 0.0% | 0 | 1.17M |
+| `openToVerifier` | 0 | 0.0% | 0 | 0.18M |
+| `attest` | 0 | 0.0% | 0 | 0.05M |
+
+Checking all four slots of a member in one call would need 19.06M HCU for the 6th member and fails for the 7th. That is why the work is split in two.
+
+Mock gas includes the plaintext arithmetic, so it is not an estimate of real gas. Each of these calls was sent with BSC's cap of 16,777,216 gas and fitted in it.
+
+### What the review found, and what became of it
+
+| Finding | Now | Shown by |
+|---|---|---|
+| The evidence hash was unsalted, so names could be found by hashing guesses | Salted with 32 random bytes and bound to chain, pool and supplier | 7,200 guesses, with the right names among them, find nothing |
+| The lender could read each advance and repayment from its own balance | The balance moves only by the total of a settlement or of a batch of repayments | 492 lender transactions around five collections learn the total only |
+| Two suppliers could test guesses about the others, without documents | Nobody is assessed or drilled before the verifier has checked everybody | Same attack, same answer with and without a real user |
+| Twelve drills on unshuffled slots gave the exact group | Three drills at most, slots always shuffled | `npm run odds`: the exact group is certain 0.2% of the time. Twelve drills, even on shuffled slots: 71.9% |
+| The worst dependency in the report could be a single supplier | Peaks only count dependencies with three suppliers or more | Report reads zero for a group of two |
+| That figure never fell | Still true. It is named `peakLoss`, and the page and README say it is a peak | |
+| The config said solc 0.8.27, the build used 0.8.39 | Both pinned to 0.8.39 | A test compares `package.json`, config, build info and the version stamp in the bytecode |
+| A retry could send a transaction twice | Signed once; only that same signed transaction is ever repeated | A proxy that loses every answer |
+| The page agreed to whatever list the chain returned | `rosterHashOf` works out the hash from the names shown | Compared with the contract |
+| A mistyped cloud region passed and silently missed a match | Checked against a list, with a suggestion | |
+
+Found while fixing, and closed too:
+
+- One supplier that worked with the lender could tell it, from its own drill outcome, that the two of them share a dependency, although the lender's figure read zero. A supplier's outcome now obeys the limit of three as well.
+- A drill or a peak from before a release of repayments, compared with one from after, gave the part of the batch that came from one group. The first release now ends the drills and freezes the peak.
+- Money a supplier never collected would have been locked for good. The lender can send it back after 90 days (`lapse`).
+- One member that failed verification would have made everybody after it start over. `remove(address)` lets go of any member that has not been assessed.
+
+### Development tools
+
+`npm audit --omit=dev` finds nothing. With the development tools it reports 13 high, down from 15. All 13 have one cause: `zod` 3 inside Hardhat 3.25.0, which is the newest Hardhat. The advisory is about running out of memory while checking oversized input, and the only input here is our own config file. Forcing `zod` 4.6.7 empties the list, but then Hardhat crashes on a mistake in the config instead of explaining it, so it is not forced. Neither `zod` nor `tmp` is in the page's bundle.
 
 ## Hackathon
 
@@ -31,7 +103,7 @@ The BNB hackathon page was read directly on 24 Dec, after access was approved: h
 
 Chain 97 addresses, identical in the Solidity package and both SDKs where each lists them: ACL `0x9Adac873Ae2f737AF011f0778305Cff0B220ac36`, executor `0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08`, KMS verifier `0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB`, input verifier `0xDd378841F0125656b97818d9d371e1027Df4c424`, relayer `https://relayer.testnet.zama.org`.
 
-**Live limits, read from the chain:** 20,000,000 HCU and 5,000,000 depth per transaction, the same as the mock. The per-block cap is 281,474,976,710,655, effectively unlimited. No allowlist. **Not verified:** the relayer (`relayer.testnet.zama.org` is blocked here), which encryption and decryption need.
+**Live limits, read from the chain:** 20,000,000 HCU and 5,000,000 depth per transaction, the same as the mock. The per-block cap is 281,474,976,710,655, effectively unlimited. No allowlist. The relayer, which encryption and decryption need, answered on 25 December and names a public key that can be downloaded.
 
 ## The gate: can FHE do the overlap?
 
@@ -50,7 +122,18 @@ All pairs in one transaction, 64-bit hashed identifiers:
 
 **Cheaper algorithm:** a bitmap over a public list of up to 256 dependencies costs 0.155M per pair whatever the number each supplier has. All pairs: 1.77M for 5 suppliers, 2.66M for 6, 11.79M for 12. Trade-off in README.
 
-**What was built:** each supplier is compared with earlier ones over two transactions. My first version used one transaction and failed at a pool of 8. Largest single transaction, from `npm test`:
+**What was built:** each supplier is compared with earlier ones over two transactions. The costs are in the table at the top.
+
+**The mock proves** the logic, access rules and HCU cost. **It does not prove** privacy, ciphertext handling, relayer behaviour, latency or real gas. It is not encryption.
+
+## History: tests of the first version, 24 December 2026
+
+These are about the contract that is now on BSC testnet, not the one in this repository. The security review later showed that they missed the leaks above.
+
+- `CASES=100 npm test`: 20 of 20 passed. Every decrypted advance, report and drill matched the plaintext model on 100 random pools of 5 to 8 suppliers. 92 had a dependency behind three or more; the covenant refused 40 advances.
+- `npm run e2e`: passed in Chromium. Covers three of five collapsing, an added supplier, the rerun, payout, reads refused to the lender and a stranger, and changed inputs giving a different result. No requests left the machine.
+- `npm run deploy:local`: the deploy script ran on the local chain.
+- Largest single transactions:
 
 | Action | HCU | Share of limit | Depth | Mock gas |
 |---|---|---|---|---|
@@ -60,17 +143,6 @@ All pairs in one transaction, 64-bit hashed identifiers:
 | Drill, 5 members | 6.18M | 31% | 2.23M | 6.3M |
 | Drill, 8 members | 9.80M | 49% | 3.38M | 8.8M |
 | Pay out | 0.72M | 4% | 0.37M | 0.8M |
-
-Mock gas includes the plaintext arithmetic, so it is not an estimate of real gas.
-
-**The mock proves** the logic, access rules and HCU cost. **It does not prove** privacy, ciphertext handling, relayer behaviour, latency or real gas. It is not encryption.
-
-## Tests run
-
-- `CASES=100 npm test`: 20 of 20 passed. Every decrypted advance, report and drill matched the plaintext model on 100 random pools of 5 to 8 suppliers. 92 had a dependency behind three or more; the covenant refused 40 advances.
-- `npm run e2e`: passed in Chromium. Covers three of five collapsing, an added supplier, the rerun, payout, reads refused to the lender and a stranger, and changed inputs giving a different result. No requests left the machine.
-- `npm run deploy:local`: the deploy script ran on the local chain.
-- **Not run:** anything on BSC testnet, including the real-encryption path in `web/chain.ts`.
 
 ## Leads passed on from another chat
 
@@ -89,6 +161,8 @@ Mock gas includes the plaintext arithmetic, so it is not an estimate of real gas
 
 ## First run on BSC testnet, 24 December 2026
 
+**Both pools below hold the first version of the contract, with the leaks listed at the top. Do not show them as Faultline's present state, and do not let anybody enter real names there. Deploy the present contract and put its address here.**
+
 | Step | Result |
 |---|---|
 | Zama contracts and limits (`npm run preflight:bsc`) | Present. 20M per transaction, 5M depth, no useful per-block cap, allowlist off |
@@ -103,3 +177,4 @@ Mock gas includes the plaintext arithmetic, so it is not an estimate of real gas
 | Probe (`npm run probe`), 20:30 UTC: a separate contract that adds 17 and 25 and stores the constant 7 | Transaction succeeded; none of the answers came back, not even the constant. So the network was not finishing any computation for us, whatever the contract |
 | Has it worked for others? | Yes: another entry, cyberhooman/quietdesk, publishes decrypted results from this network dated 16 December 2026 |
 | Cause | **Confirmed by Zama.** status.zama.org, 24 December 2026, 19:20 UTC: "Decryption of recently created values on BNB testnet is currently delayed and may time out. We have identified the cause, a fix is being rolled out" |
+| 25 December, 05:38 UTC | The same notice was still the newest entry in Zama's status feed. No "resolved" yet |
