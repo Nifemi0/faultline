@@ -22,7 +22,7 @@ Confidentiality is essential here: without it no supplier takes part. We assume 
 | Time | Show | Say |
 |---|---|---|
 | 0:00 | Start screen | "Five suppliers. Five backup plans. Which of them fail together?" |
-| 0:12 | Desks, two spellings of one factory | "Each names what it depends on, in its own words. Only it sees this." |
+| 0:12 | Desks, two spellings of one factory | "Each names what it depends on, in its own words. Its competitors and the lender never see this." |
 | 0:25 | Press **Seal and check five suppliers** | "Now it's encrypted. An independent verifier checks everybody's papers first. Then the contract compares them without opening them. One supplier is refused: it would put more than $200,000 behind one dependency." |
 | 0:55 | A slot's handle, then the same transaction on BscScan | "This is all the public sees." |
 | 1:05 | Press **Fail this dependency** | "I'm the lender. I get three of these tests for the life of the pool. I'll fail this one. I don't know what it is. Three of five go down." |

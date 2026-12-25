@@ -134,7 +134,7 @@ describe("sending once", () => {
 
   it("says so when another transaction took the nonce, instead of sending again", async () => {
     const n = net(["nonce too low: next nonce 8, tx nonce 7"]);
-    await assert.rejects(sendOnce(raw, n, { looks: 3 }), /went first, so this one was not sent/);
+    await assert.rejects(sendOnce(raw, n, { looks: 3 }), /seems to have gone first, and this one has no receipt/);
     assert.equal(n.seen.sent.length, 1);
   });
 

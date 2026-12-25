@@ -61,6 +61,12 @@ async function play(w: Awaited<ReturnType<typeof world>>, k: number, note: (move
     }
     for (const [i, x] of m.members.entries()) assert.equal((await p.mine(s[i])).advance, x.advance, `supplier ${i} reads its advance`);
   };
+  // The mock's reading permits last a year from the real date. Past that nothing could be compared.
+  const pass = async (what: string, days: number) => {
+    if ((await w.now()) + days * DAY > Date.now() / 1000 + 350 * DAY) return;
+    note(what);
+    await wait(days * DAY);
+  };
   const moves: Record<string, () => Promise<unknown>> = {
     async fund() { const x = pick([1n, cap, cap * 8n, BigInt(rnd(Number(cap)))]); note(`fund ${x}`); await p.fund(x); m.fund(x); funded = true; },
     async plenty() { note("fund plenty"); await p.fund(cap * 8n); m.fund(cap * 8n); funded = true; },
@@ -109,9 +115,9 @@ async function play(w: Awaited<ReturnType<typeof world>>, k: number, note: (move
       drills = 0;
       count("batches released");
     },
-    async week() { note("a week passes"); await wait(7 * DAY); },
-    async month() { note("31 days pass"); await wait(31 * DAY); },
-    async quarter() { note("91 days pass"); await wait(91 * DAY); },
+    async week() { await pass("a week passes", 7); },
+    async month() { await pass("31 days pass", 31); },
+    async quarter() { await pass("91 days pass", 91); },
     async lapse() {
       const i = rnd(p.members.length);
       note(`lapse ${i}`);

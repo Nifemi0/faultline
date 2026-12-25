@@ -28,7 +28,7 @@ export async function sendOnce<R>(raw: Hex, { broadcast, receipt, pause }: Net<R
       if (found) return found;
       await pause(1);
     }
-    if (passed) throw new Error("Another transaction from this account went first, so this one was not sent. Try again.");
+    if (passed) throw new Error("Another transaction from this account seems to have gone first, and this one has no receipt. Try again.");
     await pause(round);
   }
   throw refusal ?? new Error(`No receipt yet for ${hash}. It may still go through: look it up before trying again.`);
