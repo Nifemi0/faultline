@@ -43,6 +43,7 @@ Nothing in the page is scripted. Edit the inputs and the result changes; `npm ru
 | `contracts/Faultline.sol` | The pool, the covenant, drills, consent, evidence, payments |
 | `contracts/mocks/` | Local test token, and a hostile one that calls the pool back. Both refuse any chain but 31337 |
 | `contracts/bench/GateBench.sol`, `scripts/gate.ts` | Feasibility benchmark |
+| `contracts/bench/Probe.sol`, `scripts/probe.ts` | Asks Zama's testnet for three computed values, to see whether it is working |
 | `lib/ids.js`, `lib/regions.js` | Turns a name into a 64-bit identifier; salted evidence; the hash of a member list |
 | `lib/reference.js` | Plaintext model the tests compare against |
 | `lib/odds.js`, `scripts/odds.mjs` | How far a lender gets with its drills |
@@ -88,7 +89,7 @@ A drill that returns a figure shows that the owner of that slot is in the group.
 
 | Drills | Sure of the exact group | Best guess is right | At least one drill returns a figure |
 |---|---|---|---|
-| none | 0% | 10% | |
+| none | 0% | 10% | 0% |
 | **3, the most a pool can have** | **0.2%** | **19.5%** | **45%** |
 | 12, as in the first version | 71.9% | 90.6% | 100% |
 
@@ -112,7 +113,7 @@ Tests named `OPEN` show the first five.
 ### What a supplier should check before it joins
 
 - The code at the pool's address, that `token` is the official cUSDC, who the verifier is, the cap and the drill budget. None of them can change later.
-- The member list. `rosterHashOf` in `lib/ids.js` works out its hash from the names the supplier was shown. Agree to that hash, not to whatever the chain says.
+- The member list. `rosterHashOf` in `lib/ids.js` works out its hash from the addresses of the suppliers it was shown. Agree to that hash, not to whatever the chain says.
 - An approved advance is an offer. Until a settlement has set the money aside, the lender can withdraw it. Anyone may call `settle()`, and a supplier can read whether it worked.
 
 ### Still open

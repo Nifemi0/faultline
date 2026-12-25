@@ -16,7 +16,8 @@ A security review on 24 December found that the first version let a lender work 
 - `npm run live` with `LOCAL` set, so against a local chain: 60 transactions. Six suppliers, all checked before they were assessed, two drills with three falling, five advances of $100,000 paid and one of zero. The lender and another supplier were refused when they asked for an identifier or an advance.
 - `npm run preflight:bsc`, 25 December: every check passed. It now asks the relayer for its public key the way the SDK does; before, a "not found" answer counted as healthy.
 - **Faults put in on purpose:** 105 small faults, one at a time: 85 in the contract, 20 in the identifier and sending code. At first 101 made a test fail. The other four were two extra read grants, a deadline that did not start again after a deposit, and a transaction that failed on chain and counted as done. Tests were added, and now all 105 are caught.
-- **Not run:** this contract on BSC testnet, with real encryption or real gas. `npm run e2e` was not run for this section, because the page was being changed at the same time.
+- `npm run e2e`: passed in Chromium, on this contract with the new page. It covers the story on a desktop and by touch on a small phone, changed inputs that give another result, a broken connection, and a member list that does not match the one shown.
+- **Not run:** this contract on BSC testnet, with real encryption or real gas.
 
 ### What each call costs
 
