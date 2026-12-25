@@ -4,15 +4,22 @@ import hardhatToolboxViemPlugin from "@nomicfoundation/hardhat-toolbox-viem";
 import { configVariable, defineConfig } from "hardhat/config";
 
 // The compiler comes from the npm package `solc` (solc-js), so no download from
-// binaries.soliditylang.org is needed.
+// binaries.soliditylang.org is needed. The number below has to be the version that package.json pins;
+// test/build.test.ts checks what the bytecode was really built with.
 const solc = path.resolve(import.meta.dirname, "node_modules/solc/soljson.js");
 
 export default defineConfig({
   plugins: [hardhatToolboxViemPlugin, fhevmPlugin],
   solidity: {
-    version: "0.8.27",
+    version: "0.8.39",
     path: solc,
-    settings: { evmVersion: "cancun", viaIR: true, optimizer: { enabled: true, runs: 200 } },
+    settings: {
+      evmVersion: "cancun",
+      viaIR: true,
+      optimizer: { enabled: true, runs: 200 },
+      // Lets the tests find private values in storage. It does not change the bytecode.
+      outputSelection: { "*": { "*": ["storageLayout"] } },
+    },
   },
   networks: {
     // The mock does its arithmetic inside EVM storage, so its gas is higher than on a real

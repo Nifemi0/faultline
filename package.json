@@ -14,7 +14,7 @@
     "@nomicfoundation/hardhat-toolbox-viem": "^5.0.7",
     "@types/node": "^22.20.8",
     "hardhat": "^3.25.0",
-    "solc": "^0.8.27",
+    "solc": "0.8.39",
     "typescript": "^7.1.2",
     "viem": "^2.55.19",
     "vite": "^8.4.6"
@@ -29,6 +29,9 @@
   "overrides": {
     "@openzeppelin/confidential-contracts": {
       "@fhevm/solidity": "$@fhevm/solidity"
+    },
+    "solc": {
+      "tmp": "0.2.7"
     }
   },
   "scripts": {
