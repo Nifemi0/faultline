@@ -2,9 +2,9 @@
 
 *Your backup plan has the same point of failure as your original plan.*
 
-A supplier-advance pool with one rule: **no single hidden dependency may carry more than a set amount of the pool's money.** Suppliers submit what they depend on in encrypted form. The contract finds shared dependencies on ciphertext, offers or refuses each advance, and lets the lender run a limited number of "fail this dependency" drills. Money moves in a confidential token (ERC-7984).
+A supplier-advance pool with one rule: **no single hidden dependency may carry more than a set amount of the pool's money.** Suppliers submit what they depend on in encrypted form, and a verifier checks it against documents. The contract finds shared dependencies on ciphertext, offers or refuses each advance, and lets the lender run at most three "fail this dependency" drills. Money moves in a confidential token (ERC-7984).
 
-Built for the Zama track of the BNB Privacy Hackathon. **Status: complete on a local mock chain. Deployed on BSC testnet on 24 Dec 2026. Real encryption, sealing and the encrypted comparison run there; the full story has not finished there yet, because computed results have not come back from Zama's testnet (see VERIFICATION.md).**
+Built for the Zama track of the BNB Privacy Hackathon. **Status: complete on a local mock chain. The pool on BSC testnet (`0x3609…637a`, 24 Dec 2026) is the old version of this contract, which let a lender work out single advances. It must be deployed again before anybody uses it.** What has and has not been seen on testnet is in VERIFICATION.md.
 
 ![Three of five suppliers collapse](docs/collapse.png)
 
@@ -16,8 +16,9 @@ Needs Node 22.23.4 or newer. No wallet, no keys, no compiler download.
 npm ci
 npm run demo        # local chain on 4245, page on http://127.0.0.1:4200
 npm run e2e         # in a second terminal: drives the page in Chromium (needs Playwright)
-npm test            # 20 tests; CASES=100 npm test for more random pools
+npm test            # 90 tests; CASES=100 npm test for more random pools
 npm run gate        # the feasibility measurements
+npm run odds        # how much three drills give away
 npm run typecheck && npm run build
 npm run live        # the whole story on BSC testnet; needs funded test wallets, see scripts/live.ts
 ```
@@ -25,11 +26,13 @@ npm run live        # the whole story on BSC testnet; needs funded test wallets,
 ## What happens
 
 1. The lender nominates suppliers. A separate **verifier** admits them.
-2. Each supplier encrypts four identifiers and a requested advance, and agrees to the exact member list.
-3. `assessNext()` compares each supplier with the earlier ones. If the money behind any of its dependencies would pass the cap, its advance becomes zero. Only that supplier can read the result.
-4. The lender picks a sealed slot and runs `drill()`. It reads how many suppliers fall and how much money is behind them. Each supplier can read only its own outcome.
-5. To add a supplier, every current member must agree to the new list first.
-6. Before being paid, a supplier opens its identifiers to the verifier, who compares them with documents and records a hash.
+2. Each supplier encrypts four identifiers, in random order, and a requested advance. It agrees to the exact member list.
+3. Each supplier opens its identifiers to the verifier, who compares them with documents and records a salted hash. Nobody is assessed before everybody has been checked.
+4. `assessNext()` compares each supplier with the earlier ones. If the money behind any of its dependencies would pass the cap, its advance becomes zero. Only that supplier can read the result.
+5. The lender picks a sealed slot and runs `drill()`. It reads how many suppliers fall and how much money is behind them, or zero if fewer than three fall. Each supplier can read only whether it falls itself.
+6. To add a supplier, every current member must agree to the new list first. The newcomer is then checked and assessed like the others.
+7. `settle()` sets every approved advance aside in one step. After that each supplier collects its own with `claim()`. The lender sees its money fall once, by the total.
+8. Repayments wait in the pool until three suppliers have paid back, or until nobody new has joined them for 30 days. Then `releaseRepayments()` hands the lender the sum. The first release ends the drills.
 
 Nothing in the page is scripted. Edit the inputs and the result changes; `npm run e2e` checks that.
 
@@ -37,13 +40,15 @@ Nothing in the page is scripted. Edit the inputs and the result changes; `npm ru
 
 | Path | What it is |
 |---|---|
-| `contracts/Faultline.sol` | The pool, the covenant, drills, consent, payments |
-| `contracts/mocks/MockCUSDC.sol` | Local test token. Refuses any chain but 31337 |
+| `contracts/Faultline.sol` | The pool, the covenant, drills, consent, evidence, payments |
+| `contracts/mocks/` | Local test token, and a hostile one that calls the pool back. Both refuse any chain but 31337 |
 | `contracts/bench/GateBench.sol`, `scripts/gate.ts` | Feasibility benchmark |
-| `lib/ids.js` | Turns a name into a 64-bit identifier |
+| `lib/ids.js`, `lib/regions.js` | Turns a name into a 64-bit identifier; salted evidence; the hash of a member list |
 | `lib/reference.js` | Plaintext model the tests compare against |
-| `web/` | The page. `chain.ts` holds every chain call |
-| `scripts/deploy.ts`, `preflight.mjs`, `fund-demo.mjs` | BSC testnet steps (see SUBMISSION.md) |
+| `lib/odds.js`, `scripts/odds.mjs` | How far a lender gets with its drills |
+| `lib/world.ts`, `test/` | The tests. `attacks.test.ts` repeats every attack from the security review |
+| `web/` | The page. `chain.ts` holds every chain call, `send.ts` sends each transaction exactly once |
+| `scripts/deploy.ts`, `preflight.mjs`, `fund-demo.mjs`, `live.ts` | BSC testnet steps (see SUBMISSION.md) |
 
 **How the sum works.** Each member's weight packs its advance in the low 56 bits and a 1 above them, so one encrypted sum gives both money and head count. Requests above `cap / 2` count as zero, which also rules out overflow. Checking only the new member's four slots is enough, because no other dependency's total changes.
 
@@ -57,38 +62,77 @@ The mock runs Zama's own host contracts with plaintext arithmetic. It proves the
 
 | Value | Supplier | Lender | Verifier | Public |
 |---|---|---|---|---|
-| Dependency identifiers | own | no | only if the supplier opens them | no |
+| Dependency identifiers | own | no | yes, once the supplier opens them, and for good | no |
 | Requested advance | no one after submission | | | |
-| Advance offered | own | no | no | no |
-| Drill: own outcome | own | no | no | no |
+| Advance offered, set aside, collected, still owed | own | no | no | no |
+| Drill: own outcome | own, "no" if fewer than 3 suppliers fall | no | no | no |
 | Drill: count and money lost | no | yes, zero if fewer than 3 suppliers | no | no |
-| Pool total, worst dependency, its head count | no | yes, once per member list | no | no |
-| Member addresses, order, timing, cap, number of drills | yes | yes | yes | yes |
+| Report: total lent, peak loss, peak head count | no | yes, once per member list; peaks only from dependencies with 3 suppliers or more | no | no |
+| The lender's free money in the pool | no | not directly, but it can measure it | no | no |
+| Evidence hash | yes | yes | yes | yes. Its salt is for that supplier and the verifier only |
+| Member addresses, order, timing, cap, number of drills, who collected and who paid back | yes | yes | yes | yes |
 
 All of this rests on Zama's network: a threshold of its key holders could decrypt everything.
 
-### What outputs leak, and the limits on it
+### What protects a single supplier
 
-- **Guessing attacks.** Names are easy to guess, so there is no function that accepts a guessed identifier. Drills only target slots a member submitted, and the slot number is encrypted.
-- **Fake suppliers.** A lender could plant a supplier that lists a guess, then drill it. Defences: the lender cannot admit members; every member must agree to every change of the list; nothing is computed below 5 members; counts below 3 read as zero; the drill budget is fixed at deployment and never refills.
-- **Refusals.** A refused supplier learns that at least two earlier members share a dependency with it. With only two earlier members, it knows which two.
-- **Before and after.** Two pool reports around one admission reveal the newcomer's advance by subtraction.
+- **Money moves in totals.** The lender can pay in and withdraw as often as it likes, and so measure its free money to the last unit. Free money therefore changes only with a settlement or a batch of repayments. One test makes 492 lender transactions around five collections and learns the total, nothing else.
+- **No guessing.** Names are easy to guess, so no function accepts a guessed identifier. Drills only target slots a member submitted, the slot number is encrypted, and the evidence hash is salted.
+- **No plants.** A lender could plant suppliers that list a guess, then drill them. But the lender cannot admit members, every member must agree to every change of the list, and nobody is assessed before the verifier has seen documents for what everybody submitted.
+- **Nothing about one or two.** Nothing is computed below 5 members. Drill figures, peaks and a supplier's own outcome read zero when fewer than 3 suppliers share the dependency.
+- **Few drills.** Three at most for the life of the pool, and none after repayments have been released: a figure from before and one from after would show how much of the batch came from one group.
+
+### How much three drills give away
+
+A drill that returns a figure shows that the owner of that slot is in the group. Take five suppliers, one dependency behind three of them, and a lender that plays perfectly and knows the group has three members:
+
+| Drills | Sure of the exact group | Best guess is right | At least one drill returns a figure |
+|---|---|---|---|
+| none | 0% | 10% | |
+| **3, the most a pool can have** | **0.2%** | **19.5%** | **45%** |
+| 12, as in the first version | 71.9% | 90.6% | 100% |
+
+With eight suppliers, three drills leave the best guess right in 3.5% of pools, against 1.8% for no drill at all. `npm run odds` works this out exactly and checks it by playing thousands of pools with the real slot shuffle. It assumes the lender knows nothing else. One that already knows the advances from elsewhere can often read the group off a single loss figure.
+
+### What still leaks
+
+Tests named `OPEN` show the first five.
+
+- **A supplier that joins alone.** Two settlements or two reports around it differ by its advance, and two drills on one slot show whether it is in that group. Newcomers admitted together show only as a sum.
+- **A repayment that nobody joins** shows after 30 days. Money a supplier does not collect can go back to the lender after 90 days, and shows 30 days later.
+- **Suppliers who help the lender.** A total protects only as many suppliers as keep their own number to themselves. Two helpers in a batch of three leave the third repayment bare; so do four of five in the first settlement.
+- **A drill that returns a figure** shows that the slot's owner is in the group. A helper in the same group can add the name.
+- **All but one.** If all but one share a dependency, the total less the loss is that one's advance. Figures about groups that overlap can be subtracted in the same way.
+- **Refusals.** A refused supplier learns that at least two earlier members share a dependency with it. With only two earlier members, it knows which two. Refused suppliers count in a drill with no money, so a loss may rest on fewer suppliers than the count says.
+- **Silence.** On chain, a refused supplier looks like the others only if it collects its zero and pays back its zero.
+- **Instalments.** Equal parts spread over several batches can be solved for. Pay back at once, or in uneven parts.
 - **Counts of dependencies.** Hidden: everyone submits four, with random filler. A supplier with more than four must choose, and that is a real limit.
 - **Matching across pools.** Identifiers are bound to the pool address, so two pools cannot be compared.
 
+### What a supplier should check before it joins
+
+- The code at the pool's address, that `token` is the official cUSDC, who the verifier is, the cap and the drill budget. None of them can change later.
+- The member list. `rosterHashOf` in `lib/ids.js` works out its hash from the names the supplier was shown. Agree to that hash, not to whatever the chain says.
+- An approved advance is an offer. Until a settlement has set the money aside, the lender can withdraw it. Anyone may call `settle()`, and a supplier can read whether it worked.
+
 ### Still open
 
-- **A lender and verifier who collude, plus two planted suppliers, can test one guess per drill.** A test named `KNOWN GAP` shows it. Nothing on chain can tell a real company from a fake one. Suppliers must trust the verifier.
-- **Omission.** Encryption cannot show that a supplier left something out. What helps: a paid supplier has given the verifier permanent read access to exactly what it submitted, so an omission can be proven after a real outage. What would help more: buyers countersigning purchase records, and a bond lost when an omission is proven. Neither is built.
-- **The link to the real world.** The verifier's hash proves which document was seen, not that it is true.
-- **A holdout** cannot freeze a pool (`removeLast` restores the earlier list) but can block any newcomer.
+- **A lender and verifier who collude, plus two planted suppliers, can test one guess per drill.** This now takes false evidence; an `OPEN` test shows it. Nothing on chain can tell a real company from a fake one. Suppliers must trust the verifier.
+- **The verifier sees every member's names**, because nobody is assessed before it has looked. It keeps that access for good, also for a member that is removed. It never sees an amount.
+- **Omission.** Encryption cannot show that a supplier left something out. What helps: every assessed supplier has given the verifier permanent read access to exactly what it submitted, so an omission can be proven after a real outage. What would help more: buyers countersigning purchase records, and a bond lost when an omission is proven. Neither is built.
+- **The link to the real world.** The verifier's hash fixes which names it checked, not that they are true.
+- **A holdout** cannot freeze a pool, since the lender or the verifier can remove anyone who has not been assessed. It can block any newcomer.
+- **One advance each, eight suppliers in all.** An assessed supplier keeps its seat, even after it has paid everything back.
 - **Repayment** is voluntary. The lender sees only totals, so real collections would need a disclosure rule.
-- **The lender can withdraw** money before offers are claimed. A claim against an empty pool records zero, not a debt, and cannot be retried.
-- Not audited.
+- **Suppliers can end the drills.** Once money has been set aside, three of them can do it by paying back, even nothing. A lender should drill before it funds the pool.
+- **Stray tokens.** Tokens sent to the contract by a plain transfer are not counted and cannot be taken out again.
+- Not audited by anyone outside this project.
 
 ## Identifiers
 
-Two suppliers match only if they reach the same text, so free text is refused. Accepted forms: `lei:` and `gln:` (check digits verified), `port:` (UN/LOCODE) and `cloud:provider/region`. Case, spacing and Unicode forms are normalised, a short alias list maps known spellings, and the result is hashed with the pool address to 64 bits. Two suppliers naming the same thing at different levels ("the company" and "the plant") will not match.
+Two suppliers match only if they reach the same text, so free text is refused. Accepted forms: `lei:` and `gln:` (check digits verified), `port:` (UN/LOCODE; the country code is checked, the place is not) and `cloud:provider/region`, checked against a list of six providers and their regions. A typing mistake such as `cloud:aws/us-east1` would silently miss a shared dependency, so it is refused with a suggestion. A region newer than the list must first be added to `lib/regions.js`.
+
+Case, spacing and Unicode forms are normalised, a short alias list maps known spellings, and the result is hashed with the pool address to 64 bits. Two suppliers naming the same thing at different levels ("the company" and "the plant") will not match.
 
 ## Why a chain at all?
 
@@ -98,4 +142,4 @@ The chain earns its place when the answer **controls money**. The lender cannot 
 
 ## Scale
 
-Cost per supplier grows with the number of earlier members. A pool of 8 with 4 slots peaks at 12.7M of 20M HCU in one transaction. Checking one slot per step instead of two would allow larger pools. If the possible dependencies come from a public list of at most 256, a bitmap is about 15 times cheaper per pair at 4 slots and 59 times at 8. It is not used because it limits what suppliers can declare and does not directly give the money behind each dependency. Measurements are in VERIFICATION.md.
+Cost per supplier grows with the number of earlier members. A pool of 8 with 4 slots peaks at 13.6M of 20M HCU in one transaction. Checking one slot per step instead of two would allow larger pools. If the possible dependencies come from a public list of at most 256, a bitmap is about 15 times cheaper per pair at 4 slots and 59 times at 8. It is not used because it limits what suppliers can declare and does not directly give the money behind each dependency. Measurements are in VERIFICATION.md.
