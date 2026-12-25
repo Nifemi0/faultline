@@ -289,7 +289,7 @@ const open = () => run("open", "Connecting to the chain", async () => {
   const given: Deployment | undefined = res?.ok && res.headers.get("content-type")?.includes("json") ? await res.json() : undefined;
   const d = given ?? (HOME.test(location.hostname) ? { chainId: 31337 as const, rpc: `http://${location.hostname}:4245` } : undefined);
   deployment = d; live = d && d.chainId !== 31337;
-  if (!d || (live && !d.mnemonic)) throw new Stop("This copy of the demo is not connected to a chain.", "So nothing can be sealed here. The page below still shows what each side would see.");
+  if (!d || (live && !d.mnemonic)) throw new Stop("This copy of the demo is not connected to a chain.", "So nothing can be sealed here. Below you can still see the five suppliers and what each one would seal.");
   try { chain = await connect(d); } catch (e) {
     if (!live) throw new Stop("No local chain is running.", `Nothing answers at ${d.rpc}. Run "npm run demo" in the project folder, then try again.`);
     console.error(e);
@@ -346,6 +346,7 @@ function fine() {
   if (busy && spot === "door") return `${busy}…`;
   if (busy && spot === "say") return plan ? `${Math.min(chain!.log.length - sentBefore, plan)} of ${plan} transactions` : "";
   if (!chain || halt?.entry) return "";
+  if (unfinished && !pool) return "Nothing was sealed yet, so this starts from the beginning.";
   if (unfinished) return unfinished === "drill" ? "If the drill went through, this reads its result. It never uses a second one." : "What already went through is not repeated.";
   if (paid) return "The lender's free money fell once, by the total.";
   if (!pool) return live ? "About 40 transactions on a test network. That can take several minutes: keep this page open." : "";
