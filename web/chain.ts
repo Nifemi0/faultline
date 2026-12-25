@@ -144,6 +144,7 @@ export async function connect(d: Deployment) {
       }
       address = await deploy(pool, [verifier.address, token, CAP, DRILLS], "deploy Faultline");
       await send(lender, "setOperator", { address: token, abi: mock.abi, functionName: "setOperator", args: [address, 2 ** 47] });
+      // The demo pays in at once, to keep the story short. A real lender should drill first; see README.
       const e = await api.encrypt(lender, [{ type: "euint64", value: POOL_MONEY }]);
       await api.write(lender, "fund", [e.encryptedValues[0], e.inputProof]);
     },
