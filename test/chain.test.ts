@@ -5,20 +5,22 @@ import { createServer } from "node:http";
 import { text } from "node:stream/consumers";
 import { after, before, describe, it } from "node:test";
 import { network } from "hardhat";
-import { keccak256, type Hex } from "viem";
+import { encodeFunctionData, keccak256, parseAbi, type Hex } from "viem";
 import { canonicalize, evidenceHash, newSalt, rosterHashOf, slotsFor, toId } from "../lib/ids.js";
 import { DRILLS, POOL_MONEY, TICKET, connect } from "../web/chain";
 import { sendOnce } from "../web/send";
 
 describe("the page's chain client", () => {
   let node: any, proxy: any, rpc: string;
-  const trouble = { loseAnswers: false, oldNonces: false, lost: 0 };
+  const trouble = { loseAnswers: false, oldNonces: false, first: undefined as any, lost: 0 };
   before(async () => {
     node = await network.createServer();
     const { address, port } = await node.listen();
     proxy = createServer(async (req, res) => {
       const body = await text(req);
-      const reply = await (await fetch(`http://${address}:${port}`, { method: "POST", headers: { "content-type": "application/json" }, body })).text();
+      const ask = async (body: string) => (await fetch(`http://${address}:${port}`, { method: "POST", headers: { "content-type": "application/json" }, body })).text();
+      if (trouble.first && body.includes("eth_sendRawTransaction")) { await ask(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_sendTransaction", params: [trouble.first] })); trouble.first = undefined; }
+      const reply = await ask(body);
       if (trouble.loseAnswers && body.includes("eth_sendRawTransaction")) { trouble.lost++; return res.destroy(); }
       res.setHeader("content-type", "application/json");
       res.end(trouble.oldNonces && body.includes("eth_getTransactionCount") ? JSON.stringify({ ...JSON.parse(reply), result: "0x0" }) : reply);
@@ -71,6 +73,23 @@ describe("the page's chain client", () => {
     assert.equal((await nonce()) - start, 8);
     assert.equal(await c.balanceOrZero(c.lender), 0n, `the pool was funded once with ${POOL_MONEY}`);
     trouble.loseAnswers = false;
+  });
+
+  it("does not take a transaction for done that passes every check and then fails on chain", async () => {
+    const c: any = await connect({ chainId: 31337, rpc });
+    await c.open();
+    const supplier = c.accounts[2].address;
+    await c.write(c.lender, "nominate", [supplier]);
+    const nonce = () => c.pub.getTransactionCount({ address: c.verifier.address });
+    const [start, listed] = [await nonce(), c.log.length];
+    // The lender changes its mind after the check and before the block.
+    trouble.first = { from: c.lender.address, to: c.address, data: encodeFunctionData({ abi: parseAbi(["function withdrawNomination(address)"]), args: [supplier] }) };
+    await assert.rejects(c.write(c.verifier, "admit", [supplier]), /admit reverted/);
+    assert.equal((await nonce()) - start, 1, "it was sent once");
+    assert.equal(c.log.length, listed, "and is not listed as done");
+    await c.write(c.lender, "nominate", [supplier]);
+    await c.write(c.verifier, "admit", [supplier]);
+    assert.equal((await c.read("roster")).length, 1);
   });
 });
 

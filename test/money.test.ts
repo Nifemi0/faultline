@@ -249,15 +249,26 @@ describe("money nobody collects", () => {
     await reverts(p.c.write.lapse([at(s[5])]), "AssessmentPending");
   }));
 
-  it("gives a full 90 days again when new money is set aside", w.rewind(async () => {
+  // Money can come within reach of a settlement in three ways. Each time the supplier gets its full 90 days.
+  const newcomer = [{ ids: only(), requested: T }];
+  const ways: Record<string, [bigint, (p: Pool) => Promise<unknown>, (p: Pool) => Promise<unknown>]> = {
+    "a deposit": [T, async () => {}, (p) => p.fund(PLENTY)],
+    "a newcomer": [PLENTY, async () => {}, (p) => p.join(newcomer)],
+    "a release of repayments": [5n * T, async (p) => { for (const i of [0, 1, 2]) await p.claim(s[i]); await p.join(newcomer); await p.settle(); }, async (p) => { for (const i of [0, 1, 2]) await p.repay(s[i], T); await p.release(); }],
+  };
+  for (const [way, [first, prepare, more]] of Object.entries(ways)) it(`gives a full 90 days when ${way} lets a later settlement set money aside`, w.rewind(async () => {
     const p = await assessed();
-    await p.settle(); // the pool is empty
-    await w.wait(89 * DAY);
-    await p.fund(PLENTY);
+    await p.fund(first);
     await p.settle();
+    await prepare(p);
+    const last = way === "a deposit" ? s[0] : s[5]; // the supplier that has to wait
     await w.wait(89 * DAY);
-    await reverts(p.lapse(s[0]), "TooEarly");
-    assert.equal(await change(s[0], () => p.claim(s[0])), T);
+    await more(p);
+    await p.settle();
+    assert.equal((await p.mine(last)).owed, T);
+    await w.wait(89 * DAY);
+    await reverts(p.lapse(last), "TooEarly");
+    assert.equal(await change(last, () => p.claim(last)), T);
   }));
 });
 
