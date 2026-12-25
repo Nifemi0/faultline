@@ -5,7 +5,7 @@ import { isAddress } from "viem";
 
 const CUSDC_BSC_TESTNET = "0xbD875FBC6048461f703691793049Da082CeF9e78"; // zama-ai/protocol-registry
 const CAP = 200_000_000000n;
-const DRILLS = 12n;
+const DRILLS = 3n; // the most the contract allows; see "How much three drills give away" in README.md
 
 const { viem } = await network.create();
 const pub = await viem.getPublicClient();
@@ -21,4 +21,5 @@ if (!(await pub.getCode({ address: token }))) throw new Error(`No token at ${tok
 const args = [verifier, token, CAP, DRILLS] as const;
 const pool = await viem.deployContract("Faultline", args as any);
 console.log(`Faultline on chain ${id}: ${pool.address}\nlender ${lender.account.address}\nverifier ${verifier}\ntoken ${token}`);
+console.log(`terms: cap ${CAP}, ${DRILLS} drills in all`);
 if (id === 97) console.log(`\nVerify source:\nnpx hardhat verify --network bscTestnet ${pool.address} ${args.join(" ")}`);

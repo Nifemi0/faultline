@@ -1,5 +1,6 @@
 // Read-only check of Zama on BSC testnet. Sends no transactions and needs no key.
-// Prints the limits the gate measurements must be compared with.
+// Compares the live limits with what a full pool needs, and asks the relayer for its encryption key the
+// way the SDK does. It cannot tell whether the network is computing: `npm run probe` can.
 import { createPublicClient, http, parseAbi } from "viem";
 import { bscTestnet as zama } from "@fhevm/sdk/chains";
 
@@ -18,10 +19,16 @@ for (const [n, a] of Object.entries({ executor: EXECUTOR, cUSDCMock: "0xbD875FBC
 const limit = await check("HCULimit address", () => pub.readContract({ address: EXECUTOR, abi, functionName: "getHCULimitAddress" }));
 if (limit) {
   const get = (functionName) => () => pub.readContract({ address: limit, abi, functionName });
-  await check("HCU per transaction (we need 12.7M)", get("getMaxHCUPerTx"), (v) => v >= 12_700_000);
+  await check("HCU per transaction (we need 13.7M)", get("getMaxHCUPerTx"), (v) => v >= 13_700_000);
   await check("HCU depth per transaction (we need 3.4M)", get("getMaxHCUDepthPerTx"), (v) => v >= 3_400_000);
-  await check("HCU per block, shared by everyone (we need 12.7M)", get("getGlobalHCUCapPerBlock"), (v) => v >= 12_700_000);
+  await check("HCU per block, shared by everyone (we need 13.7M)", get("getGlobalHCUCapPerBlock"), (v) => v >= 13_700_000);
   await check("allowlist switched on", get("isAllowlistActivated"), (v) => v === false);
 }
-await check(`relayer ${zama.fhevm.relayerUrl}`, async () => (await fetch(zama.fhevm.relayerUrl)).status, (v) => v < 500);
+let key;
+await check(`relayer ${zama.fhevm.relayerUrl}/v2/keyurl`, async () => {
+  const r = await fetch(`${zama.fhevm.relayerUrl}/v2/keyurl`);
+  if (r.ok) key = (await r.json()).response?.fheKeyInfo?.[0]?.fhePublicKey?.urls?.[0];
+  return `${r.status}, ${key ? "names a public key" : "NO PUBLIC KEY"}`;
+}, () => Boolean(key));
+if (key) await check(`public key at ${new URL(key).host}`, async () => (await fetch(key, { method: "HEAD" })).status, (v) => v === 200);
 process.exit(bad ? 1 : 0);
