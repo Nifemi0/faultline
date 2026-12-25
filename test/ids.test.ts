@@ -1,25 +1,104 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canonicalize, filler, slotsFor, toId } from "../lib/ids.js";
+import { encodeAbiParameters, keccak256 } from "viem";
+import { canonicalize, evidenceHash, filler, newSalt, slotsFor, toId } from "../lib/ids.js";
+import { odds } from "../lib/odds.js";
+import { COUNTRIES, PROVIDERS, REGIONS } from "../lib/regions.js";
 
 const A = "0x00000000000000000000000000000000000000aa";
 const B = "0x00000000000000000000000000000000000000bb";
 
 describe("identifiers", () => {
   it("maps spellings of one thing to one identifier", () => {
-    const same = ["cloud:aws/us-east-1", " Cloud: AWS / us-east-1", "cloud:Amazon Web Services/us-east-1", "ｃｌｏｕｄ:aws/US-EAST-1"];
-    assert.equal(new Set(same.map((s) => toId(s, A))).size, 1);
-    assert.equal(canonicalize("GLN: 4012345-000009"), "gln:4012345000009");
+    for (const same of [
+      ["cloud:aws/us-east-1", " Cloud: AWS / us-east-1", "cloud:Amazon Web Services/us-east-1", "ｃｌｏｕｄ:aws/US-EAST-1", "cloud:amazon/N. Virginia"],
+      ["cloud:azure/westeurope", "cloud:Microsoft Azure / West Europe"],
+      ["cloud:gcp/europe-west1", "Cloud: Google Cloud / europe-west1"],
+      ["gln:4012345000009", "GLN: 4012345-000009", "gln:40 12345 00000 9"],
+      ["port:nlrtm", "port:NL RTM"],
+    ]) {
+      assert.equal(new Set(same.map((s) => toId(s, A))).size, 1);
+      assert.equal(canonicalize(same.at(-1)), same[0]);
+    }
   });
   it("rejects what it cannot make unambiguous", () => {
-    for (const bad of ["TSMC", "gln:4012345000008", "lei:5493001KJTIIGC8Y1R13", "cloud:aws", "port:rotterdam", "", "constructor:x"]) assert.throws(() => canonicalize(bad), Error, bad);
+    for (const bad of ["TSMC", "gln:4012345000008", "lei:5493001KJTIIGC8Y1R13", "cloud:aws", "cloud:/", "cloud:aws/", "cloud:aws/us-east-1/a", "port:rotterdam", "", "constructor:x"]) assert.throws(() => canonicalize(bad), Error, bad);
   });
   it("accepts a valid LEI", () => assert.equal(canonicalize("LEI:5493001KJTIIGC8Y1R12"), "lei:5493001kjtiigc8y1r12"));
   it("gives different identifiers in different pools", () => assert.notEqual(toId("port:NLRTM", A), toId("port:NLRTM", B)));
+});
+
+describe("cloud regions and ports", () => {
+  it("refuses a mistyped region instead of silently missing a shared dependency", () => {
+    for (const [typed, meant] of [["aws/us-east1", "us-east-1"], ["aws/useast-1", "us-east-1"], ["gcp/europe-west-1", "europe-west1"], ["azure/west-europe", "westeurope"], ["hetzner/fsn-1", "fsn1"]])
+      assert.throws(() => canonicalize(`cloud:${typed}`), new RegExp(`Did you mean ${meant}\\?`), typed);
+    assert.throws(() => canonicalize("cloud:aws/moon-1"), /aws has no region "moon-1"$/);
+    assert.throws(() => canonicalize("cloud:aws/europe-west1"), /aws has no region/, "another provider's region");
+    assert.throws(() => canonicalize("cloud:my secret supplier/plant 7"), /Unknown cloud provider "my secret supplier"\. Known: aws, azure, gcp/);
+    for (const inherited of ["cloud:constructor/x", "cloud:aws/constructor"]) assert.throws(() => canonicalize(inherited));
+  });
+  it("takes every listed region of every provider, under each of the provider's names", () => {
+    let n = 0;
+    for (const [name, also] of Object.entries(PROVIDERS)) for (const region of (REGIONS as any)[name]) for (const alias of [name, ...also]) { assert.equal(canonicalize(`cloud:${alias}/${region}`), `cloud:${name}/${region}`); n++; }
+    assert.deepEqual(Object.keys(PROVIDERS).sort(), Object.keys(REGIONS).sort());
+    assert.ok(n > 500);
+  });
+  it("refuses a port in a country that does not exist, but cannot know whether the place does", () => {
+    for (const bad of ["port:zzzzz", "port:ukfxt", "port:nl0tm", "port:nlrt"]) assert.throws(() => canonicalize(bad), Error, bad);
+    assert.equal(canonicalize("port:NLZZZ"), "port:nlzzz");
+    const names = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
+    assert.deepEqual([...COUNTRIES].filter((c) => !names.of(c.toUpperCase())), ["xz"], "international waters, a UN/LOCODE extra");
+  });
+});
+
+describe("slots", () => {
   it("pads to four with random values and removes duplicates", () => {
     const x = slotsFor(["port:NLRTM", "port:nl rtm"], A);
     assert.equal(x.length, 4);
     assert.equal(new Set(x).size, 4);
+    assert.equal(x.filter((id: bigint) => id === toId("port:NLRTM", A)).length, 1);
     assert.notEqual(filler(), filler());
+    assert.throws(() => slotsFor(["port:nlrtm", "port:defra", "port:sgsin", "port:jpyok", "port:nglos"], A), /At most 4/);
+  });
+  it("puts a real name in every position equally often", () => {
+    const [id, at] = [toId("port:NLRTM", A), [0, 0, 0, 0]];
+    for (let n = 0; n < 4000; n++) at[slotsFor(["port:NLRTM"], A).indexOf(id)]++;
+    // 1000 each, give or take 27. Six times that is one false alarm in a hundred million runs.
+    for (const n of at) assert.ok(Math.abs(n - 1000) < 165, `positions ${at}`);
+  });
+});
+
+describe("evidence", () => {
+  const base = { chainId: 97, pool: A, supplier: B, salt: `0x${"5a".repeat(32)}`, names: ["cloud:aws/us-east-1", "port:nlrtm"] };
+  it("is a hash of the chain, the pool, the supplier, the salt and the names", () => {
+    const plain = encodeAbiParameters([{ type: "uint256" }, { type: "address" }, { type: "address" }, { type: "bytes32" }, { type: "string" }], [97n, A, B, base.salt as any, "cloud:aws/us-east-1\nport:nlrtm"]);
+    assert.equal(evidenceHash(base), keccak256(plain));
+    const others = [{ chainId: 31337 }, { pool: B }, { supplier: A }, { salt: `0x${"5b".repeat(32)}` }, { names: ["cloud:aws/us-east-1"] }];
+    assert.equal(new Set([base, ...others.map((o) => ({ ...base, ...o }))].map(evidenceHash)).size, 6);
+  });
+  it("hides that two suppliers named the same things", () => {
+    assert.notEqual(evidenceHash({ ...base, salt: newSalt() }), evidenceHash({ ...base, supplier: A, salt: newSalt() }));
+    assert.notEqual(evidenceHash({ ...base, salt: newSalt() }), evidenceHash({ ...base, salt: newSalt() }), "nor that one supplier named them twice");
+  });
+  it("cannot be made without a proper salt", () => {
+    for (const salt of [undefined, null, "", "0x", "0x1234", `0x${"0".repeat(64)}`, "5a".repeat(32)]) assert.throws(() => evidenceHash({ ...base, salt } as any), /random 32-byte salt/, String(salt));
+    assert.match(newSalt(), /^0x[0-9a-f]{64}$/);
+    assert.notEqual(newSalt(), newSalt());
+  });
+});
+
+describe("the odds of a drill, as quoted in the README", () => {
+  const chance = (n: number, g: number, goal: string, drills: number) => { const x = odds(n, g, goal); return x.best(x.start, drills).chance; };
+  const pct = (...args: Parameters<typeof chance>) => Math.round(1000 * chance(...args)) / 10;
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-12, `${a} is not ${b}`);
+  it("agrees with odds worked out by hand", () => {
+    near(chance(5, 3, "guess", 0), 1 / 10); // one of ten possible groups of three
+    near(chance(5, 3, "figure", 3), (3 / 5) * (3 / 4)); // three of the four slots of one supplier
+    near(chance(5, 3, "sure", 3), (1 / 10) * (1 / 4) ** 3); // the right three suppliers, and the right slot of each
+    near(chance(5, 4, "sure", 3), 0); // three hits still leave two groups of four
+  });
+  it("says how much three drills give away, and how much twelve did", () => {
+    assert.deepEqual([pct(5, 3, "sure", 3), pct(5, 3, "guess", 3), pct(5, 3, "figure", 3)], [0.2, 19.5, 45]);
+    assert.deepEqual([pct(5, 3, "sure", 12), pct(5, 3, "guess", 12), pct(5, 3, "figure", 12)], [71.9, 90.6, 100]);
   });
 });
