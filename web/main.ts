@@ -283,7 +283,7 @@ const tryReading = () => run("tryReading", "Asking the access list", async () =>
 }, { where: "ask" });
 
 /** Without a chain a visitor should learn what is wrong and whether they can do anything about it. */
-const HOME = /^(localhost|127\..*|\[::1\]|10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*|.*\.local)$/;
+const HOME = /^(localhost|.*\.local|\[::1\]|(127|10)(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2})$/;
 const open = () => run("open", "Connecting to the chain", async () => {
   const res = await fetch("./deployment.json").catch(() => undefined);
   const given: Deployment | undefined = res?.ok && res.headers.get("content-type")?.includes("json") ? await res.json() : undefined;
