@@ -1,232 +1,381 @@
 import "@fontsource-variable/archivo/wdth.css";
 import "@fontsource/spline-sans-mono/400.css";
 import "./style.css";
-import { keccak256, stringToHex } from "viem";
-import { canonicalize, slotsFor, toId } from "../lib/ids.js";
+import type { Hex } from "viem";
+import { canonicalize, evidenceHash, newSalt, rosterHashOf, slotsFor, toId } from "../lib/ids.js";
+import { patch, patchSelf } from "./patch";
 import { NEWCOMER, START } from "./story";
-import { CAP, TICKET, connect, type Chain, type Deployment } from "./chain";
+import { CAP, DRILLS, TICKET, connect, type Chain, type Deployment } from "./chain";
 
 type Supplier = {
-  name: string; deps: string[]; seat: number; key: number;
-  state: "draft" | "sealed" | "assessed"; handles: string[]; advance?: bigint; paid?: bigint; hit?: boolean;
+  name: string; deps: string[]; seat: number; key: number; handles: Hex[];
+  state: "draft" | "sealed" | "checked" | "assessed"; sent?: boolean;
+  receipt?: { salt: Hex; hash: Hex }; advance?: bigint; paid?: bigint; hit?: boolean;
 };
-type Drill = { seat: number; slot: number; collapsed: bigint; loss: bigint; members: number };
-type Figures = { lent: bigint; worstLoss: bigint; worstCount: bigint; members: number };
+type Pick = { seat: number; slot: number };
+type Drill = Pick & { collapsed: bigint; loss: bigint; members: number };
+type Figures = { lent: bigint; peakLoss: bigint; peakCount: bigint; members: number };
+type Reading = { label: string; handle: Hex; id?: boolean; value?: string };
+
+/** A message written for the visitor. Anything else that goes wrong is shown as it came. */
+class Stop extends Error { title: string; constructor(title: string, text: string) { super(text); this.title = title; } }
 
 const usd = (v?: bigint) => (v === undefined ? "sealed" : `$${(v / 1_000000n).toLocaleString("en-US")}`);
 const short = (h: string) => `${h.slice(0, 8)}…${h.slice(-4)}`;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const $ = (q: string) => document.querySelector(q) as HTMLElement;
 
-let chain: Chain | undefined;
-let suppliers: Supplier[] = [];
-let drills: Drill[] = [];
-let reports: Figures[] = [];
-let picked: { seat: number; slot: number } | undefined;
-let busy = "";
-let error = "";
-let drillsLeft = 12n;
-let viewer = 0;
-let paid = false;
-let readings: { label: string; handle: string; value: string }[] | undefined;
+let chain: Chain | undefined, deployment: Deployment | undefined;
+/** True off the local chain: the encryption is real, but the keys in deployment.json are everyone's. */
+let live: boolean | undefined;
 
+let suppliers: Supplier[], drills: Drill[], reports: Figures[], readings: Reading[] | undefined;
+let picked: Pick | undefined, sending: Pick | undefined, drillsLeft: bigint, cracks = 0;
+let pool: boolean, paid: boolean, viewer: string, unfinished: string;
 const make = ([name, deps]: [string, string[]], seat: number): Supplier => ({ name, deps: [...deps, "", "", ""].slice(0, 3), seat, key: seat + 2, state: "draft", handles: [] });
-const reset = () => { suppliers = START.map(make); drills = []; reports = []; picked = undefined; readings = undefined; viewer = 0; paid = false; };
-const account = (s: Supplier) => chain!.accounts[s.key];
+function reset() {
+  suppliers = START.map(make); drills = []; reports = []; readings = undefined; picked = sending = undefined; drillsLeft = DRILLS;
+  pool = paid = false; viewer = "lender"; unfinished = ""; halt = undefined;
+}
 
-async function run(label: string, job: () => Promise<void>) {
+let busy = "", spot: "say" | "ask" | "door" = "say"; // what is going on, and next to which control it is shown
+let plan = 0, sentBefore = 0; // transactions this run needs, and how many there were before it
+let halt: { title: string; text: string; entry?: boolean } | undefined;
+let whole = false; // the ledger on a phone: everything, or only the latest
+
+async function run(name: string, label: string, job: () => Promise<void>, { where = "say" as typeof spot, needs = 0 } = {}) {
   if (busy) return;
-  busy = label; error = "";
+  const again = !!unfinished && !!chain && where === "say";
+  busy = label; spot = where; halt = undefined;
+  plan = again ? 0 : needs; sentBefore = chain?.log.length ?? 0;
   render();
-  try { await job(); } catch (e: any) {
-    console.error(e);
-    error = e.metaMessages?.[0] ?? e.shortMessage ?? e.message;
+  try { if (again) await catchUp(); await job(); if (where !== "ask") unfinished = ""; } catch (e: any) {
+    if (!(e instanceof Stop)) console.error(e);
+    halt = e instanceof Stop ? { title: e.title, text: e.message } : { title: "That did not go through.", text: explain(e) };
+    if (where !== "ask") unfinished = name;
   }
   busy = "";
   render();
 }
 const step = (label: string) => { busy = label; render(); };
 
+/** The contract's own error, a lost connection, or else whatever the error says. */
+function explain(e: any): string {
+  const own = e.metaMessages?.find((m: string) => m.startsWith("Error: "));
+  if (own) return `The contract answered ${own.slice(7)}.`;
+  return /HTTP request failed|failed to fetch|NetworkError|load failed|took too long/i.test(e.message) ? "The connection to the chain broke off." : e.shortMessage ?? e.message;
+}
+
+/** Reads are tied to our last confirmed transaction. When a run breaks off, another may have gone through
+ *  without our hearing of it, and sending it again could use up a drill. So a second try waits for anything
+ *  still under way and starts from a new connection, which looks at the newest block. */
+async function catchUp() {
+  step("Looking at what already went through");
+  const old = chain!, next = await connect(deployment!);
+  const count = (address: Hex, blockTag: "latest" | "pending") => next.pub.getTransactionCount({ address, blockTag });
+  const underWay = async () => (await Promise.all(next.accounts.map(async ({ address: a }) => (await count(a, "pending")) > (await count(a, "latest"))))).some(Boolean);
+  for (let n = 0; await underWay(); n++) {
+    if (n === 20) throw new Stop("The network is still busy with the last step.", "Wait a minute, then try again.");
+    await new Promise((done) => setTimeout(done, 2000));
+  }
+  if (pool) next.use(old.address);
+  for (const [at, name] of old.names) next.names.set(at, name);
+  next.log.push(...old.log);
+  chain = next;
+}
+
 // ---------------------------------------------------------------- the flow
+// Every step looks at the chain before it sends, so a run that stopped halfway can simply be run again.
+
+const account = (s: Supplier) => chain!.accounts[s.key];
+const names = (s: Supplier) => [...new Set(s.deps.filter((d) => d.trim()).map(canonicalize))];
+async function standing(s: Supplier) {
+  const [submitted, consented, assessed, opened, attested, claimed] = await chain!.read("memberStatus", [account(s).address]);
+  return { submitted, consented, assessed, opened, attested, claimed } as Record<string, boolean>;
+}
+
+/** The hash of the members this page shows, worked out here. A supplier agrees to that list and no other,
+ *  so a member slipped in behind its back stops everything instead of being accepted unseen. */
+async function shownRoster(): Promise<Hex> {
+  const c = chain!, shown = rosterHashOf({ chainId: c.chainId, pool: c.address, members: suppliers.map((s) => account(s).address) });
+  if (shown !== (await c.read("rosterHash"))) {
+    const there = (await c.read("roster")).length;
+    throw new Stop("Nobody agreed.", `The pool's member list is not the one shown here${there === suppliers.length ? "" : `: it has ${there} members and this page shows ${suppliers.length}`}. No supplier agrees to a list it cannot see.`);
+  }
+  return shown;
+}
 
 async function admit(s: Supplier) {
-  chain!.names.set(account(s).address, s.name);
-  await chain!.write(chain!.lender, "nominate", [account(s).address]);
-  await chain!.write(chain!.verifier, "admit", [account(s).address]);
+  const c = chain!, at = account(s).address;
+  c.names.set(at, s.name);
+  if ((await c.read("roster")).includes(at)) return;
+  step(`Verifier admits ${s.name}`);
+  if (!(await c.read("nominated", [at]))) await c.write(c.lender, "nominate", [at]);
+  await c.write(c.verifier, "admit", [at]);
 }
+
 async function seal(s: Supplier) {
-  const names = s.deps.filter((d) => d.trim());
-  const ids = slotsFor(names, chain!.address);
-  // Shuffled, so position says nothing about which slots are real.
-  for (let i = ids.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [ids[i], ids[j]] = [ids[j], ids[i]]; }
-  const e = await chain!.encrypt(account(s), [...ids, TICKET].map((value) => ({ type: "euint64" as const, value })));
-  const [a, b, c, d, q] = e.encryptedValues;
-  await chain!.write(account(s), "submit", [[a, b, c, d], q, e.inputProof, await chain!.read("rosterHash")]);
-  s.handles = await chain!.read("idHandles", [account(s).address]);
+  const c = chain!, who = account(s);
+  if (!(await standing(s)).submitted) {
+    step(`${s.name} seals its dependencies`);
+    const roster = await shownRoster();
+    const e = await c.encrypt(who, [...slotsFor(names(s), c.address), TICKET].map((value) => ({ type: "euint64" as const, value })));
+    const [i, j, k, l, advance] = e.encryptedValues;
+    s.sent = true; // from here on its desk stays locked: what was sent cannot be changed
+    await c.write(who, "submit", [[i, j, k, l], advance, e.inputProof, roster]);
+  }
+  s.handles = await c.read("idHandles", [who.address]);
   s.state = "sealed";
 }
+
+/** The supplier opens its slots to the verifier, who compares them with its documents (here: the desk) and
+ *  publishes a salted hash of what it saw. This catches a wrong entry, not one missing from both.
+ *  The salt goes to that supplier's desk and nowhere else: whoever has it can test guesses at the names. */
+async function prove(s: Supplier) {
+  const c = chain!, who = account(s), { opened, attested } = await standing(s);
+  if (!opened) { step(`${s.name} opens its slots to the verifier`); await c.write(who, "openToVerifier"); }
+  if (!attested) {
+    step(`Verifier checks ${s.name}`);
+    const seen = await c.decrypt(c.verifier, s.handles), listed = names(s);
+    const missing = listed.find((n) => !seen.includes(toId(n, c.address)));
+    if (missing) throw new Stop("The verifier stopped.", `${s.name} did not submit ${missing}.`);
+    const salt = newSalt();
+    s.receipt = { salt, hash: evidenceHash({ chainId: c.chainId, pool: c.address, supplier: who.address, salt, names: listed }) };
+    await c.write(c.verifier, "attest", [who.address, s.receipt.hash]);
+  }
+  s.state = "checked";
+}
+
 async function assess() {
-  for (let i; (i = Number(await chain!.read("assessed"))) < suppliers.length; ) {
+  const c = chain!;
+  for (let i; (i = Number(await c.read("assessed"))) < suppliers.length; ) {
     step(`Checking ${suppliers[i].name} against the others, still encrypted`);
-    await chain!.write(chain!.lender, "assessNext");
+    await c.write(c.lender, "assessNext");
   }
   for (const s of suppliers) {
-    [s.advance] = (await chain!.decrypt(account(s), [await chain!.read("advanceHandle", [account(s).address])])) as bigint[];
+    if (s.advance === undefined) [s.advance] = (await c.decrypt(account(s), [await c.read("advanceHandle", [account(s).address])])) as bigint[];
     s.state = "assessed";
   }
   step("Lender reads the pool report");
-  await chain!.write(chain!.lender, "report");
-  const r = await chain!.read("reportAt", [(await chain!.read("reportCount")) - 1n]);
-  const [lent, worstLoss, worstCount] = (await chain!.decrypt(chain!.lender, [r.lent, r.worstLoss, r.worstCount])) as bigint[];
-  reports.push({ lent, worstLoss, worstCount, members: r.members });
+  if ((await c.read("reportedFor")) !== (await c.read("rosterHash"))) await c.write(c.lender, "report");
+  const { members, ...r } = await c.read("reportAt", [(await c.read("reportCount")) - 1n]);
+  const [lent, peakLoss, peakCount] = (await c.decrypt(c.lender, [r.lent, r.peakLoss, r.peakCount])) as bigint[];
+  reports = [...reports.filter((x) => x.members !== members), { lent, peakLoss, peakCount, members }];
 }
-const checkInputs = (list: Supplier[]) => list.forEach((s) => s.deps.filter((d) => d.trim()).forEach((d) => canonicalize(d)));
 
-const sealFive = () => run("Opening the pool", async () => {
-  checkInputs(suppliers);
-  await chain!.open();
-  for (const s of suppliers) { step(`Verifier admits ${s.name}`); await admit(s); }
-  for (const s of suppliers) { step(`${s.name} seals its dependencies`); await seal(s); }
+/** What an entry will be sealed as, or why it cannot be. */
+function reads(entry: string) {
+  if (!entry.trim()) return { text: "unused: sealed as a random number", bad: false };
+  try { return { text: canonicalize(entry), bad: false }; } catch (e: any) { return { text: e.message as string, bad: true }; }
+}
+/** Names the first entry that cannot be read and goes to it. Nothing is sent before every entry is fine. */
+function sound(list: Supplier[]) {
+  for (const s of list) for (const [i, d] of s.deps.entries()) {
+    const { text, bad } = reads(d);
+    if (!bad) continue;
+    spot = "say"; halt = { title: `Check ${s.name}, dependency ${i + 1}.`, text: `${text}${/[.?]$/.test(text) ? "" : "."} Nothing was sent.`, entry: true };
+    render();
+    const field = $(`[data-dep="${s.seat}.${i}"]`);
+    field.scrollIntoView({ block: "center" }); field.focus({ preventScroll: true });
+    return false;
+  }
+  return true;
+}
+
+const sealFive = () => sound(suppliers) && run("sealFive", "Opening the pool", async () => {
+  if (!pool) { await chain!.open(); pool = true; drillsLeft = await chain!.read("drillsLeft"); }
+  for (const s of suppliers) await admit(s);
+  for (const s of suppliers) await seal(s);
+  for (const s of suppliers) await prove(s);
   await assess();
   picked = { seat: 0, slot: await slotOfFirstName(suppliers[0]) };
-});
+}, { needs: chain!.isMock ? 40 : 41 });
 
 /** Suggests a slot to fail, using only what the first supplier can read about itself. */
 async function slotOfFirstName(s: Supplier) {
-  const [want] = slotsFor([s.deps.find((d) => d.trim()) ?? "port:NLRTM"], chain!.address);
-  const mine = await chain!.decrypt(account(s), s.handles as any);
-  return Math.max(0, mine.findIndex((v) => v === want));
+  const [first] = names(s), mine = await chain!.decrypt(account(s), s.handles);
+  return first ? Math.max(0, mine.indexOf(toId(first, chain!.address))) : 0;
 }
 
-const drill = () => run("Failing the dependency on ciphertext", async () => {
-  const { seat, slot } = picked!;
-  const e = await chain!.encrypt(chain!.lender, [{ type: "euint8", value: BigInt(seat * 4 + slot) }]);
-  await chain!.write(chain!.lender, "drill", [e.encryptedValues[0], e.inputProof]);
-  const id = (await chain!.read("drillCount")) - 1n;
-  const d = await chain!.read("drillAt", [id]);
-  const [collapsed, loss] = (await chain!.decrypt(chain!.lender, [d.collapsed, d.loss])) as bigint[];
+/** Why the drill button rests, if it does. A pool has three drills for good, so none goes to an answer the page already has. */
+function resting() {
+  const n = suppliers.length;
+  if (!drillsLeft) return "All three drills of this pool are used. They never refill.";
+  if (drillsLeft === 1n && n === START.length) return "The last drill is kept for after a sixth supplier joins, so you can compare.";
+  if (drills.some((d) => d.members === n && d.seat === picked!.seat && d.slot === picked!.slot)) return `This slot has already failed with ${n} suppliers. Pick another${n === START.length ? ", or add a supplier" : ""}.`;
+  return "";
+}
+
+const drill = () => run("drill", "Failing the dependency on ciphertext", async () => {
+  const c = chain!, id = BigInt(drills.length);
+  suppliers.forEach((s) => (s.hit = undefined));
+  // One that went through but could not be read is read now. It is never sent twice.
+  if ((await c.read("drillCount")) === id) {
+    sending = { ...picked! };
+    const e = await c.encrypt(c.lender, [{ type: "euint8", value: BigInt(sending.seat * 4 + sending.slot) }]);
+    await c.write(c.lender, "drill", [e.encryptedValues[0], e.inputProof]);
+  }
+  drillsLeft = await c.read("drillsLeft");
+  const d = await c.read("drillAt", [id]);
+  const [collapsed, loss] = (await c.decrypt(c.lender, [d.collapsed, d.loss])) as bigint[];
+  cracks++;
   for (const s of suppliers) {
     step(`${s.name} reads its own outcome`);
-    [s.hit] = (await chain!.decrypt(account(s), [await chain!.read("hitHandle", [id, account(s).address])])) as boolean[];
+    [s.hit] = (await c.decrypt(account(s), [await c.read("hitHandle", [id, account(s).address])])) as boolean[];
   }
-  drillsLeft = await chain!.read("drillsLeft");
-  drills.push({ seat, slot, collapsed, loss, members: d.members });
+  drills.push({ ...sending!, collapsed, loss, members: d.members });
 });
 
-const invite = () => { suppliers.push(make(NEWCOMER, suppliers.length)); suppliers.forEach((s) => (s.hit = undefined)); render(); $(".desk:last-child input")?.focus({ preventScroll: true }); };
-const join = () => run("Verifier admits the newcomer", async () => {
-  const s = suppliers.at(-1)!;
-  checkInputs([s]);
-  await admit(s);
-  const roster = await chain!.read("rosterHash");
-  for (const m of suppliers.slice(0, -1)) { step(`${m.name} agrees to the new roster`); await chain!.write(account(m), "consent", [roster]); }
-  step(`${s.name} seals its dependencies`);
-  await seal(s);
+function invite() {
+  suppliers.push(make(NEWCOMER, suppliers.length)); suppliers.forEach((s) => (s.hit = undefined));
+  render();
+  const strip = $(".cut"); // it stands at the far end, so bring that into view
+  strip.scrollTo({ left: strip.scrollWidth, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+const join = () => sound(suppliers.slice(-1)) && run("join", "Verifier admits the newcomer", async () => {
+  const fresh = suppliers.at(-1)!;
+  await admit(fresh);
+  for (const m of suppliers.slice(0, -1)) {
+    if ((await standing(m)).consented) continue;
+    step(`${m.name} agrees to the new roster`);
+    await chain!.write(account(m), "consent", [await shownRoster()]);
+  }
+  await seal(fresh);
+  await prove(fresh);
   await assess();
-});
+  const told = [...drills].reverse().find((d) => d.collapsed);
+  if (told) picked = { seat: told.seat, slot: told.slot }; // the same failure again, now for six
+}, { needs: 13 });
 
-/** Each supplier opens its slots to the verifier, who compares them with its documents (here: the
- *  desk entries) before the pool pays. This catches a wrong entry, not one missing from both. */
-const payout = () => run("Suppliers open their slots to the verifier", async () => {
+const payout = () => run("payout", "Setting every advance aside in one step", async () => {
   const c = chain!;
+  if (!(await c.read("settledAt"))) await c.write(c.lender, "settle");
   for (const s of suppliers) {
-    step(`Verifier checks ${s.name}`);
-    await c.write(account(s), "openToVerifier");
-    const opened = await c.decrypt(c.verifier, s.handles as any);
-    const names = s.deps.filter((d) => d.trim()).map(canonicalize);
-    const missing = names.find((n) => !opened.includes(toId(n, c.address)));
-    if (missing) throw new Error(`${s.name} did not submit ${missing}`);
-    await c.write(c.verifier, "attest", [account(s).address, keccak256(stringToHex(names.join("\n")))]);
+    if (s.paid !== undefined) continue;
     step(`${s.name} collects`);
-    const before = await c.balanceOrZero(account(s));
-    await c.write(account(s), "claim");
-    s.paid = (await c.balance(account(s))) - before;
+    if (!(await standing(s)).claimed) await c.write(account(s), "claim");
+    [s.paid] = (await c.decrypt(account(s), [await c.read("drawnHandle", [account(s).address])])) as bigint[];
   }
   paid = true;
-});
+}, { needs: 1 + suppliers.length });
 
-const tryReading = () => run("Asking the access list", async () => {
-  const who = [chain!.lender, chain!.verifier, ...suppliers.map(account), chain!.accounts[8]][viewer];
-  const target = suppliers[0];
-  const rows: [string, any][] = [
-    ...target.handles.map((h, i): [string, any] => [`${target.name}, dependency ${i + 1}`, h]),
-    [`${target.name}, advance`, await chain!.read("advanceHandle", [account(target).address])],
+const asker = () => (viewer === "lender" ? chain!.lender : viewer === "verifier" ? chain!.verifier : viewer === "stranger" ? chain!.accounts[8] : account(suppliers[Number(viewer)]));
+const tryReading = () => run("tryReading", "Asking the access list", async () => {
+  const c = chain!, who = asker(), target = suppliers[0];
+  const r = await c.read("reportAt", [(await c.read("reportCount")) - 1n]);
+  readings = [
+    ...target.handles.map((handle, i) => ({ label: `${target.name}, dependency ${i + 1}`, handle, id: true })),
+    { label: `${target.name}, advance`, handle: await c.read("advanceHandle", [account(target).address]) },
+    { label: "Pool total committed", handle: r.lent },
+    { label: "Peak behind one shared dependency", handle: r.peakLoss },
   ];
-  if (reports.length) {
-    const r = await chain!.read("reportAt", [BigInt(reports.length - 1)]);
-    rows.push(["Pool total committed", r.lent], ["Worst single dependency", r.worstLoss]);
-  }
-  const out = [];
-  for (const [label, handle] of rows) {
-    let value = "refused";
+  for (const x of readings) {
+    step(`Asking for ${x.label}`);
     try {
-      const [v] = await chain!.decryptOnce(who, [handle]);
-      value = label.includes("dependency ") && !label.startsWith("Worst") ? `id ${(v as bigint).toString(16)}` : usd(v as bigint);
+      const [v] = (await c.decryptOnce(who, [x.handle])) as bigint[];
+      x.value = x.id ? `id ${short(v.toString(16).padStart(16, "0"))}` : usd(v);
     } catch (e: any) {
       if (!/not (authorized|allowed)|ACL|permission|unauthori[sz]ed/i.test(`${e.name} ${e.message}`)) throw e;
+      x.value = "refused";
     }
-    out.push({ label, handle, value });
   }
-  readings = out;
-});
+}, { where: "ask" });
+
+/** Without a chain a visitor should learn what is wrong and whether they can do anything about it. */
+const HOME = /^(localhost|127\..*|\[::1\]|10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*|.*\.local)$/;
+const open = () => run("open", "Connecting to the chain", async () => {
+  const res = await fetch("./deployment.json").catch(() => undefined);
+  const given: Deployment | undefined = res?.ok && res.headers.get("content-type")?.includes("json") ? await res.json() : undefined;
+  const d = given ?? (HOME.test(location.hostname) ? { chainId: 31337 as const, rpc: `http://${location.hostname}:4245` } : undefined);
+  deployment = d; live = d && d.chainId !== 31337;
+  if (!d || (live && !d.mnemonic)) throw new Stop("This copy of the demo is not connected to a chain.", "So nothing can be sealed here. The page below still shows what each side would see.");
+  try { chain = await connect(d); } catch (e) {
+    if (!live) throw new Stop("No local chain is running.", `Nothing answers at ${d.rpc}. Run "npm run demo" in the project folder, then try again.`);
+    console.error(e);
+    throw new Stop("The test network does not answer right now.", "This page is fine, but without the network nothing can be sealed. Wait a minute, then try again.");
+  }
+}, { where: "door" });
 
 // ---------------------------------------------------------------- the page
 
 function sentence() {
-  if (error) return `<strong>That did not go through.</strong> ${esc(error)}`;
-  if (busy) return `${esc(busy)}<span class="dots"></span>`;
+  if (halt && spot !== "ask") return `<strong>${esc(halt.title)}</strong> ${esc(halt.text)}`;
+  if (busy && spot === "say") return `${esc(busy)}<span class="dots" aria-hidden="true"></span>`;
+  const n = suppliers.length, fresh = suppliers.at(-1)!, last = drills.at(-1);
+  if (unfinished && chain) return "<strong>The last step stopped halfway.</strong> Try again to carry on from there.";
   if (paid) return `<strong>${usd(suppliers.reduce((a, s) => a + s.paid!, 0n))} paid out.</strong> ${suppliers.filter((s) => !s.paid).map((s) => esc(s.name)).join(", ") || "Nobody"} received nothing. On chain every payment looks the same.`;
-  const last = drills.at(-1);
-  const fresh = suppliers.at(-1)!;
-  if (suppliers[0].state === "draft") return "Five suppliers look independent. Each one names what it depends on, privately. Edit any of them, then seal.";
+  if (!pool) return "Five suppliers look independent. Each one names what it depends on, privately. Edit any of them, then seal.";
   if (fresh.state === "draft") return `${esc(fresh.name)} wants to join. All five current suppliers must agree before it is analysed with them.`;
-  if (last && last.members === suppliers.length && suppliers.some((s) => s.hit !== undefined)) {
-    const share = reports.at(-1)!.lent ? Number((last.loss * 1000n) / reports.at(-1)!.lent) / 10 : 0;
+  if (last?.members === n) {
+    const { lent } = reports.at(-1)!, now = share(last), was = drills.find((d) => d.seat === last.seat && d.slot === last.slot && d.members < n && d.collapsed);
+    const moved = was && share(was) !== now ? `, ${now < share(was) ? "down" : "up"} from ${share(was)}%` : "";
     return last.collapsed
-      ? `<strong>${last.collapsed} of ${last.members} collapse.</strong> ${usd(last.loss)} of the ${usd(reports.at(-1)!.lent)} committed (${share}%) sat on one dependency nobody could see.`
+      ? `<strong>${last.collapsed} of ${n} collapse.</strong> ${usd(last.loss)} of the ${usd(lent)} committed (${now}%${moved}) sat on one dependency nobody could see.`
       : `<strong>Fewer than three collapse.</strong> The contract will not say how many: a count of one or two could identify a supplier.`;
   }
+  if (n > START.length) return `${esc(fresh.name)} was offered ${usd(fresh.advance)}. ${last ? "Run the same failure again and compare." : "Now pick a sealed slot and fail it."}`;
   const refused = suppliers.filter((s) => s.advance === 0n);
-  if (fresh.seat === 5) return `${esc(fresh.name)} was offered ${usd(fresh.advance)}. Run the same failure again and compare.`;
   return refused.length
     ? `The pool refused ${refused.map((s) => esc(s.name)).join(" and ")}: paying would put more than ${usd(CAP)} behind one hidden dependency. Now pick a sealed slot and fail it.`
     : `Every advance fits under the ${usd(CAP)} limit. Pick a sealed slot and fail it.`;
 }
-
-function action() {
-  const fresh = suppliers.at(-1)!;
-  if (!chain) return "";
-  if (suppliers[0].state === "draft") return `<button class="go" data-do="sealFive">Seal and check five suppliers</button>`;
-  if (fresh.state === "draft") return `<button class="go" data-do="join">Get consent and add it</button>`;
-  if (fresh.state !== "assessed") return `<button class="go" data-do="restart">Start over</button>`;
-  const done = drills.some((d) => d.members === suppliers.length);
-  const fail = `<button class="${done ? "quiet" : "go"} danger" data-do="drill" ${picked && drillsLeft ? "" : "disabled"}>${drills.length ? "Fail it again" : "Fail this dependency"}</button>`;
-  const add = suppliers.length === 5 ? `<button class="${done ? "go" : "quiet"}" data-do="invite">Add an independent supplier</button>` : `<button class="${done ? "go" : "quiet"}" data-do="payout">Verify and pay</button>`;
-  if (paid) return `<button class="go" data-do="restart">Start over</button>`;
-  return fail + add;
+/** Per cent of the money committed at the time that stood behind the drilled dependency. */
+function share(d: Drill) {
+  const { lent } = reports.find((r) => r.members === d.members)!;
+  return lent ? Number((d.loss * 1000n) / lent) / 10 : 0;
 }
 
+const button = (job: string, label: string, look = "go", off = false) => `<button class="${look}" data-do="${job}"${off ? ` aria-disabled="true"` : ""}>${label}</button>`;
+function action() {
+  if (!chain) return unfinished ? button("open", "Try again") : button("sealFive", "Seal and check five suppliers", "go", true);
+  if (unfinished) return button(unfinished, "Try again") + button("restart", "Start over", "quiet");
+  if (paid) return button("restart", "Start over");
+  if (!pool) return button("sealFive", "Seal and check five suppliers");
+  if (suppliers.at(-1)!.state === "draft") return button("join", "Get consent and add it");
+  const done = drills.some((d) => d.members === suppliers.length);
+  return button("drill", drills.length ? "Fail it again" : "Fail this dependency", `${done ? "quiet" : "go"} danger`, !!resting())
+    + (suppliers.length === START.length ? button("invite", "Add an independent supplier", done ? "go" : "quiet") : button("payout", "Pay the advances", done ? "go" : "quiet"));
+}
+// During a run the buttons stay where they are and rest, so nothing jumps and the focus is not lost.
+let offered = "";
+const actions = () => (busy && offered ? offered.replace(/ aria-disabled="true"/g, "").replace(/<button /g, `<button aria-disabled="true" `) : (offered = action()));
+
+/** The line under the buttons. */
+function fine() {
+  if (busy && spot === "door") return `${busy}…`;
+  if (busy && spot === "say") return plan ? `${Math.min(chain!.log.length - sentBefore, plan)} of ${plan} transactions` : "";
+  if (!chain || halt?.entry) return "";
+  if (unfinished) return unfinished === "drill" ? "If the drill went through, this reads its result. It never uses a second one." : "What already went through is not repeated.";
+  if (paid) return "The lender's free money fell once, by the total.";
+  if (!pool) return live ? "About 40 transactions on a test network. That can take several minutes: keep this page open." : "";
+  const fresh = suppliers.at(-1)!;
+  if (fresh.state === "draft") return `What it depends on is <a href="#desk${fresh.seat}">at its desk</a>, if you want to change it first.`;
+  return resting() || `Picked: ${esc(suppliers[picked!.seat].name)}, slot ${picked!.slot + 1}. ${drillsLeft} of ${DRILLS} drills left, and they never refill.`;
+}
+
+const fate = (s: Supplier) => (s.hit ? "down" : s.hit === false ? "up" : "");
+const tall = (s: Supplier) => (s.advance === undefined ? 96 : s.advance === 0n ? 66 : 126);
 function column(s: Supplier) {
-  const state = s.hit ? "down" : s.hit === false ? "up" : "";
-  const tall = s.advance === undefined ? 96 : s.advance === 0n ? 66 : 126;
-  return `<div class="col ${state} ${s.state}" style="--tall:${tall}px">
+  const word = s.state === "draft" ? "not sealed yet" : s.advance !== undefined ? (s.advance ? `${usd(s.paid ?? s.advance)} ${s.paid === undefined ? "offered" : "paid"}` : "advance refused") : s.state === "sealed" ? "sealed" : "sealed and checked";
+  return `<div class="col ${fate(s)} ${s.state}" data-key="col${s.seat}" style="--tall:${tall(s)}px">
     <div class="works" aria-hidden="true"><i></i><i></i><i></i></div>
-    <div class="plate"><h3>${esc(s.name)}</h3><p>${s.state === "draft" ? "not sealed yet" : s.advance === undefined ? "sealed" : s.advance === 0n ? "advance refused" : `${usd(s.paid ?? s.advance)} ${s.paid === undefined ? "offered" : "paid"}`}${s.hit ? `<b>collapsed</b>` : ""}</p></div>
+    <div class="plate"><h3>${esc(s.name)}</h3><p>${word}${s.hit ? `<b>collapsed</b>` : ""}</p></div>
     <div class="shaft">${[0, 1, 2, 3].map((i) => {
-      const on = picked?.seat === s.seat && picked.slot === i;
-      const h = s.handles[i];
-      return `<button class="slot ${on ? "on" : ""}" data-slot="${s.seat}.${i}" ${h && s.state === "assessed" && !busy ? "" : "disabled"} aria-pressed="${on}" aria-label="${esc(s.name)}, sealed dependency ${i + 1}"><span>${h ? short(h) : "empty"}</span></button>`;
+      const on = picked?.seat === s.seat && picked.slot === i, h = s.handles[i];
+      return `<button class="slot ${on ? "on" : ""}" data-slot="${s.seat}.${i}" ${h && s.state === "assessed" ? (busy ? `aria-disabled="true"` : "") : "disabled"} aria-pressed="${on}" aria-label="${esc(s.name)}, sealed dependency ${i + 1}"><span>${h ? `${h.slice(0, 10)}…` : "empty"}</span></button>`;
     }).join("")}</div>
   </div>`;
 }
 
 function desk(s: Supplier) {
-  const locked = s.state !== "draft" || !!busy;
-  return `<fieldset class="desk" ${locked ? "disabled" : ""}><legend>${esc(s.name)}</legend>${s.deps.map((d, i) => {
-    let note = "unused: sealed as a random number", bad = false;
-    if (d.trim()) try { note = canonicalize(d); } catch (e: any) { note = e.message; bad = true; }
-    return `<label class="${bad ? "bad" : ""}"><input data-dep="${s.seat}.${i}" value="${esc(d)}" placeholder="nothing" aria-label="${esc(s.name)} dependency ${i + 1}" spellcheck="false" /><small>${esc(note)}</small></label>`;
-  }).join("")}</fieldset>`;
+  const field = (d: string, i: number) => {
+    const { text, bad } = reads(d), at = `${s.seat}.${i}`;
+    return `<label class="${bad ? "bad" : ""}"><input data-dep="${at}" value="${esc(d)}" placeholder="nothing" aria-label="${esc(s.name)} dependency ${i + 1}" aria-describedby="note${at}" ${bad ? `aria-invalid="true"` : ""} autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done" /><small id="note${at}">${esc(text)}</small></label>`;
+  };
+  return `<div class="place" id="desk${s.seat}" data-key="desk${s.seat}">
+    <fieldset class="desk" ${busy || s.sent || s.state !== "draft" ? "disabled" : ""}><legend>${esc(s.name)}</legend>${s.deps.map(field).join("")}</fieldset>
+    ${s.state === "checked" || s.state === "assessed" ? `<details class="receipt"><summary>Verifier's receipt</summary><p>The verifier compared these names with documents and published <code>${short(s.receipt!.hash)}</code>, a hash of the names and a salt. Only ${esc(s.name)} gets the salt, to prove later what was checked:</p><p><code>${s.receipt!.salt}</code></p></details>` : ""}
+  </div>`;
 }
 
 function fault() {
@@ -239,71 +388,104 @@ function fault() {
     if (i) { const p = at(live[i - 1]), w = x - p; pts.push(`${p + w * 0.3},${58}`, `${p + w * 0.42},${28}`, `${p + w * 0.6},${66}`, `${p + w * 0.72},${36}`); }
     pts.push(`${x},${46}`);
   });
-  return `<svg class="fault" viewBox="0 0 1000 90" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts.join(" ")}" vector-effect="non-scaling-stroke"/></svg>`;
+  return `<svg class="fault" data-key="crack${cracks}" viewBox="0 0 1000 90" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts.join(" ")}" vector-effect="non-scaling-stroke"/></svg>`;
 }
 
-function render() {
-  const keep = (document.activeElement as HTMLElement)?.dataset?.dep;
-  const caret = (document.activeElement as HTMLInputElement)?.selectionStart;
-  const mock = chain?.isMock ?? true;
-  const people = ["Lender", "Verifier", ...suppliers.map((s) => s.name), "A stranger"];
+/** The line next to "Ask". */
+function heard() {
+  if (spot === "ask" && busy) return `${esc(busy)}<span class="dots" aria-hidden="true"></span>`;
+  if (spot === "ask" && halt) return `<strong>${esc(halt.title)}</strong> ${esc(halt.text)}`;
+  if (!reports.length) return "There is nothing to ask for until the five suppliers are sealed and checked.";
+  if (!readings) return "";
+  const who = askers().find(([id]) => id === viewer)![1], got = readings.filter((x) => x.value !== "refused").length;
+  return `${esc(who)} can read ${got || "none"} of these ${readings.length}.`;
+}
+const askers = (): [string, string][] => [["lender", "Lender"], ["verifier", "Verifier"], ...suppliers.map((s): [string, string] => [String(s.seat), s.name]), ["stranger", "A stranger"]];
+
+function page() {
+  const n = suppliers.length, target = esc(suppliers[0].name), log = chain?.log ?? [];
   const r = reports.at(-1), before = reports.length > 1 ? reports[0] : undefined;
   const cell = (label: string, now?: string, was?: string) => `<div><dt>${label}</dt><dd>${now ?? "not read yet"}${was && was !== now ? `<s>${was}</s>` : ""}</dd></div>`;
-  $("#app").innerHTML = `
+  return `
   <header>
     <h1>Faultline</h1>
     <p class="tag">Your backup plan has the same point of failure as your original plan.</p>
-    <p class="mode ${mock ? "mock" : ""}">${mock ? "<b>Mock mode.</b> Local chain. The contract logic is real; the encryption is simulated and the values are readable." : "<b>BSC testnet.</b> Zama Protocol, chain 97."}</p>
+    <p class="mode ${live === undefined ? "wait" : live ? "live" : "mock"}">${live ? "<b>Public demo on BSC testnet.</b> The encryption is real, but this demo's keys are public, so anyone can read what is sealed here. Do not enter real suppliers." : "<b>Mock mode.</b> Local chain. The contract logic is real; the encryption is simulated and the values are readable."}</p>
   </header>
   <main>
-    <section class="say" aria-live="polite"><p>${sentence()}</p><div class="acts">${busy ? "" : action()}</div></section>
-    <section class="cut" aria-label="Suppliers and their sealed dependencies" style="--n:${suppliers.length}">
-      <div class="cols">${suppliers.map(column).join("")}</div>${fault()}
-    </section>
+    <section class="say" aria-label="The story so far"><p role="status" aria-atomic="true">${sentence()}</p><div class="do"><div class="acts">${actions()}</div><div class="fine">${fine()}</div></div></section>
+    <div class="strip">
+      <div class="hint" aria-hidden="true"><span>Swipe to see all ${n}</span><span class="map">${suppliers.map((s) => `<i class="${fate(s)} ${s.state}" style="--tall:${tall(s)}px"></i>`).join("")}</span></div>
+      <div class="land"><section class="cut" aria-label="Suppliers and their sealed dependencies" style="--n:${n}"><div class="cols">${suppliers.map(column).join("")}</div>${fault()}</section></div>
+    </div>
     <dl class="figures">
       ${cell("Committed by the pool", r && usd(r.lent), before && usd(before.lent))}
-      ${cell("Most money behind one dependency", r && (r.worstCount ? usd(r.worstLoss) : "shared by fewer than 3"))}
+      ${cell("Peak behind one shared dependency", r && (r.peakCount ? usd(r.peakLoss) : "shared by fewer than 3"))}
       ${cell("Limit set by the lender", usd(CAP))}
-      ${cell("Drills left, for good", String(drillsLeft))}
+      ${cell("Drills left, for good", `${drillsLeft} of ${DRILLS}`)}
     </dl>
     <p class="aside">This browser holds every demo key, so it can show each supplier's private outcome. The lender alone sees only the count, the loss and the totals.</p>
-    <section class="desks" style="--n:${suppliers.length}"><h2>Each supplier's own desk</h2><p>Only that supplier sees its names. Different spellings are brought to one form before sealing. Every supplier submits four slots, so nobody learns how many are real.</p><div class="row">${suppliers.map(desk).join("")}</div></section>
+    <section class="desks" style="--n:${n}"><h2>Each supplier's own desk</h2><p>Only the supplier and the verifier, who checks it against documents, can read a desk. Different spellings are brought to one form before sealing. Everyone submits four slots, so the lender cannot tell how many are real.</p>
+      ${live ? `<p class="warn"><strong>Do not enter real suppliers.</strong> This demo's keys are public. Anyone can decrypt what you seal here, now or years from now.</p>` : ""}
+      <div class="row">${suppliers.map(desk).join("")}</div></section>
     <div class="pair">
-      <section class="read"><h2>Try to read it</h2><p>Pick anyone and ask for ${esc(suppliers[0].name)}'s data. The contract's access list answers.</p>
-        <div class="ask"><select aria-label="Who is asking">${people.map((p, i) => `<option value="${i}" ${i === viewer ? "selected" : ""}>${esc(p)}</option>`).join("")}</select><button class="quiet" data-do="tryReading" ${suppliers[0].state === "assessed" && !busy ? "" : "disabled"}>Ask</button></div>
-        ${readings ? `<table class="answers"><tbody>${readings.map((x) => `<tr class="${x.value === "refused" ? "no" : "yes"}"><th>${esc(x.label)}</th><td><code>${short(x.handle)}</code></td><td>${esc(x.value)}</td></tr>`).join("")}</tbody></table>` : ""}
+      <section class="read"><h2>Try to read it</h2><p>Pick anyone and ask for ${target}'s data. The contract's access list answers.</p>
+        <div class="ask"><select aria-label="Who is asking">${askers().map(([id, name]) => `<option value="${id}" ${id === viewer ? "selected" : ""}>${esc(name)}</option>`).join("")}</select>${button("tryReading", "Ask", "quiet", !!busy || !reports.length)}</div>
+        <div class="heard" role="status" aria-atomic="true">${heard()}</div>
+        ${readings ? `<table class="answers"><tbody>${readings.map((x) => `<tr class="${!x.value ? "" : x.value === "refused" ? "no" : "yes"}"><th scope="row">${esc(x.label)}</th><td><code>${short(x.handle)}</code></td><td>${esc(x.value ?? "…")}</td></tr>`).join("")}</tbody></table>` : ""}
       </section>
-      <section class="ledger"><h2>What the chain shows</h2><p>${mock ? "On this mock the call data also carries the plain values. On BSC testnet it carries ciphertext and a proof." : "Handles and proofs. No names, no amounts."}</p>
-        <ol>${(chain?.log ?? []).slice(0, 40).map((t) => `<li><code>${short(t.hash)}</code><span>${esc(t.what)}</span><span>${esc(t.who)}</span><span>block ${t.block}</span></li>`).join("") || "<li>No transactions yet.</li>"}</ol>
+      <section class="ledger ${whole ? "whole" : ""}"><h2>What the chain shows</h2><p>${live ? "Encrypted handles, proofs and salted hashes: no name and no amount in plain sight. Who took part, in what order and when is public. And with this demo's public keys, anyone can decrypt the rest." : "On this mock the call data also carries the plain values. On BSC testnet it carries ciphertext and a proof."}</p>
+        <ol tabindex="0" aria-label="Transactions, newest first">${log.map((t) => `<li data-key="${t.hash}"><code>${short(t.hash)}</code><span>${esc(t.what)}</span><span>${esc(t.who)}</span><span>block ${t.block}</span></li>`).join("") || "<li>No transactions yet.</li>"}</ol>
+        ${log.length > 6 ? button("fold", whole ? "Show the latest only" : `Show all ${log.length}`, "quiet fold") : ""}
       </section>
     </div>
   </main>`;
-  if (keep) { const el = document.querySelector(`[data-dep="${keep}"]`) as HTMLInputElement; el?.focus(); if (caret != null) el?.setSelectionRange(caret, caret); }
-  document.body.toggleAttribute("data-busy", !!busy);
 }
 
-const acts: Record<string, () => unknown> = { payout, sealFive, drill, invite, join, tryReading, restart: () => { reset(); drillsLeft = 12n; error = ""; render(); } };
+function render() {
+  const held = document.activeElement;
+  patch($("#app"), page());
+  // A button that did its job can be gone. Keep the keyboard at the main action instead of the top of the page.
+  if (held && !held.isConnected) $(".acts button")?.focus({ preventScroll: true });
+  document.body.toggleAttribute("data-busy", !!busy);
+  edges();
+}
+
+/** On a phone the strip is wider than the window. Fade the side that has more, and mark on the small map
+ *  which part is in view. */
+function edges() {
+  const { scrollLeft: from, scrollWidth: all, clientWidth: seen } = $(".cut"), rest = all - seen, map = $(".map");
+  $(".strip").dataset.more = rest < 5 ? "" : `${from > 4 ? "left " : ""}${from < rest - 4 ? "right" : ""}`.trim();
+  map.style.setProperty("--from", `${(from / all) * 100}%`); map.style.setProperty("--seen", `${(seen / all) * 100}%`);
+}
+
+const acts: Record<string, () => unknown> = {
+  open, sealFive, drill, invite, join, payout, tryReading,
+  restart: () => { reset(); render(); $(".cut").scrollTo({ left: 0 }); },
+  fold: () => { whole = !whole; render(); },
+};
 document.addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest("button");
-  if (!b || busy) return;
+  // The second half of a double click would press whatever button just took this one's place.
+  if (!b || busy || b.getAttribute("aria-disabled") === "true" || e.detail > 1) return;
   if (b.dataset.do) acts[b.dataset.do]();
-  else if (b.dataset.slot) {
-    const [seat, slot] = b.dataset.slot.split(".").map(Number);
-    picked = { seat, slot };
-    render();
-    (document.querySelector(`[data-slot="${b.dataset.slot}"]`) as HTMLElement)?.focus();
-  }
+  else if (b.dataset.slot) { const [seat, slot] = b.dataset.slot.split(".").map(Number); picked = { seat, slot }; render(); }
 });
 document.addEventListener("input", (e) => {
   const t = e.target as HTMLInputElement;
-  if (t.dataset.dep) { const [s, i] = t.dataset.dep.split(".").map(Number); suppliers[s].deps[i] = t.value; render(); }
+  if (!t.dataset.dep) return;
+  const [seat, i] = t.dataset.dep.split(".").map(Number);
+  suppliers[seat].deps[i] = t.value;
+  if (halt?.entry) { halt = undefined; render(); } else patchSelf(t.closest(".place")!, desk(suppliers[seat]));
 });
-document.addEventListener("change", (e) => { const t = e.target as HTMLSelectElement; if (t.tagName === "SELECT") { viewer = Number(t.value); readings = undefined; render(); } });
+document.addEventListener("keydown", (e) => {
+  const t = e.target as HTMLElement; // "Done" on a phone keyboard puts it away
+  if (e.key === "Enter" && !e.isComposing && t.dataset?.dep && matchMedia("(pointer: coarse)").matches) t.blur();
+});
+document.addEventListener("change", (e) => { const t = e.target as HTMLSelectElement; if (t.tagName === "SELECT") { viewer = t.value; readings = undefined; if (spot === "ask") halt = undefined; render(); } });
+document.addEventListener("scroll", (e) => { if ((e.target as HTMLElement).classList?.contains("cut")) edges(); }, { capture: true, passive: true });
+addEventListener("resize", edges);
 
 reset();
 render();
-run("Connecting to the chain", async () => {
-  const res = await fetch("./deployment.json").catch(() => undefined);
-  const d: Deployment = res?.headers.get("content-type")?.includes("json") ? await res.json() : { chainId: 31337, rpc: "http://127.0.0.1:4245" };
-  try { chain = await connect(d); } catch (e) { console.error(e); throw new Error(`No chain at ${d.rpc}. Run "npm run demo" and reload.`); }
-});
+open();

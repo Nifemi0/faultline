@@ -1,61 +1,284 @@
-// Drives the whole demo in a real browser against the running page (npm run demo).
+// Drives the whole demo in a real browser against the running page (npm run demo): the story on a desktop,
+// then what can go wrong, then the story again by touch on a small phone.
 // Usage: node scripts/e2e.mjs [screenshot-folder]      Needs Playwright installed globally or locally.
+//   E2E_URL   the page, http://127.0.0.1:4200/ unless set
+//   E2E_RPC   the local chain, http://127.0.0.1:4245 unless set. The page is told to use it.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createPublicClient, createWalletClient, http, keccak256, parseTransaction, stringToHex, toFunctionSelector } from "viem";
+import { mnemonicToAccount } from "viem/accounts";
+import { hardhat } from "viem/chains";
+import { canonicalize, evidenceHash } from "../lib/ids.js";
 const require = createRequire(import.meta.url);
 let pw; try { pw = require("playwright"); } catch { pw = require(execSync("npm root -g").toString().trim() + "/playwright"); }
-const dir = process.argv[2];
-const browser = await pw.chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-const problems = [];
-page.on("pageerror", (e) => problems.push(e.message));
-page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
-page.on("request", (r) => { const h = new URL(r.url()); if (h.protocol.startsWith("http") && h.hostname !== "127.0.0.1") problems.push("outside request " + r.url()); });
-let n = 0;
-const shot = async (name, full = false) => { if (dir) { await page.waitForTimeout(900); await page.screenshot({ path: `${dir}/${++n}-${name}.png`, fullPage: full }); } };
-const say = () => page.locator(".say p").innerText();
-const act = async (name) => { await page.click(`[data-do="${name}"]`); await page.waitForTimeout(60); await page.waitForSelector("body:not([data-busy])", { timeout: 180000 }); const t = await say(); console.log(`${name}: ${t}`); assert.ok(!t.startsWith("That did not"), t); return t; };
-const down = () => page.locator(".col.down h3").allInnerTexts();
 
-await page.goto("http://127.0.0.1:4200/");
-await page.waitForSelector('[data-do="sealFive"]');
-await shot("start", true);
-await act("sealFive");
-await shot("checked");
-assert.match(await act("drill"), /3 of 5 collapse/);
-assert.deepEqual(await down(), ["Harbor Metals", "Ilara Components", "Vantage Optics"]);
-await shot("collapse", true);
-await page.click('[data-do="invite"]');
-await shot("newcomer");
-await act("join");
-assert.match(await act("drill"), /3 of 6 collapse/);
-assert.ok(!(await down()).includes("Tidewater Castings"));
-await shot("rerun");
-for (const [who, reads] of [["Lender", 2], ["Harbor Metals", 5], ["A stranger", 0]]) {
-  await page.selectOption("select", { label: who });
-  await act("tryReading");
-  assert.equal(await page.locator("tr.yes").count(), reads, `${who} can read ${reads}`);
-  if (who === "Lender") await shot("lender-reads", true);
+const URL_ = process.env.E2E_URL ?? "http://127.0.0.1:4200/", RPC = process.env.E2E_RPC ?? "http://127.0.0.1:4245";
+const dir = process.argv[2];
+const { abi } = JSON.parse(readFileSync(new URL("../artifacts/contracts/Faultline.sol/Faultline.json", import.meta.url), "utf8"));
+const called = new Map(abi.filter((x) => x.type === "function").map((f) => [toFunctionSelector(f), f.name]));
+const times = (n, ...names) => Array.from({ length: n }, () => names).flat();
+const browser = await pw.chromium.launch();
+let shots = 0;
+
+/** One visitor. `txs` lists what the page sent to a pool, in order. `at` is the chain the page is told to use. */
+async function visit(options, at = { chainId: 31337, rpc: RPC }) {
+  const context = await browser.newContext(options), page = await context.newPage();
+  const v = { context, page, at, txs: [], raw: new Set(), sent: [], said: [], problems: [], refuse: () => false };
+  const home = [URL_, RPC, "http://127.0.0.1"].map((u) => new URL(u).hostname);
+  page.on("pageerror", (e) => v.problems.push(e.message));
+  page.on("console", (m) => { v.said.push(m.text()); if (m.type() === "error") v.problems.push(m.text()); });
+  page.on("request", (r) => {
+    const { protocol, hostname } = new URL(r.url());
+    if (/^(http|ws)/.test(protocol) && !home.includes(hostname)) v.problems.push("outside request " + r.url());
+    v.sent.push(r.url() + (r.postData() ?? ""));
+  });
+  await page.route("**/deployment.json", (r) => r.fulfill({ json: v.at }));
+  await page.route((u) => u.href.startsWith(RPC), (r) => {
+    const call = r.request().postDataJSON();
+    if (v.refuse(call)) return r.abort();
+    if (call?.method === "eth_sendRawTransaction" && !v.raw.has(call.params[0])) {
+      v.raw.add(call.params[0]);
+      const { to, data } = parseTransaction(call.params[0]), name = to && called.get(data.slice(0, 10));
+      if (name) v.txs.push({ name, to, data });
+    }
+    return r.continue();
+  });
+  v.names = (from = 0) => v.txs.slice(from).map((t) => t.name);
+  v.say = () => page.locator(".say p").innerText();
+  v.fine = () => page.locator(".fine").innerText();
+  v.idle = () => page.waitForSelector("body:not([data-busy])", { timeout: 180000 });
+  v.press = async (what) => {
+    if (!options.hasTouch) return page.click(what);
+    await page.waitForTimeout(600); // a person does not tap twice within a double tap, which the page counts as one
+    await page.tap(what);
+  };
+  v.act = async (name, { fails = false } = {}) => {
+    await v.press(`[data-do="${name}"]`); await page.waitForTimeout(60); await v.idle();
+    const t = await v.say();
+    console.log(`  ${name}: ${t}`);
+    assert.equal(/did not go through|stopped|Nobody agreed/.test(t), fails, t);
+    return t;
+  };
+  v.down = () => page.locator(".col.down h3").allInnerTexts();
+  v.left = () => page.locator(".figures dd").last().innerText();
+  v.shot = async (name, full = false) => { if (dir) { await page.waitForTimeout(900); await page.screenshot({ path: `${dir}/${++shots}-${name}.png`, fullPage: full }); } };
+  v.ask = async (who) => { await page.selectOption("select", { label: who }); await v.act("tryReading"); return page.locator("tr.yes").count(); };
+  v.start = async () => { await page.goto(URL_); await page.waitForSelector('[data-do="sealFive"]:not([aria-disabled])', { timeout: 60000 }); };
+  v.fits = async (when) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll ${when}`);
+  v.done = async () => { assert.deepEqual(v.problems, []); await context.close(); };
+  return v;
+}
+const SEAL = [...times(5, "nominate", "admit"), ...times(5, "submit"), ...times(5, "openToVerifier", "attest"), ...times(9, "assessNext"), "report"];
+const JOIN = ["nominate", "admit", ...times(5, "consent"), "submit", "openToVerifier", "attest", ...times(2, "assessNext"), "report"];
+
+console.log("The story, on a desktop");
+{
+  const v = await visit({ viewport: { width: 1440, height: 1000 } }), { page } = v;
+  await v.start();
+  await page.evaluate(() => { document.querySelector(".say p").first = true; }); // the status line must stay the same element
+  await v.shot("start", true);
+  assert.match(await v.act("sealFive"), /refused Vantage Optics/);
+  assert.deepEqual(v.names(), ["fund", ...SEAL], "every supplier is checked before anyone is compared");
+  await v.shot("checked");
+
+  // The verifier's hash is salted, and each salt is at its own supplier's desk and nowhere else.
+  const salts = await page.locator(".receipt").evaluateAll((all) => all.map((d) => d.querySelector("p:last-child code").textContent));
+  assert.equal(new Set(salts).size, 5);
+  const seen = v.txs.filter((t) => t.name === "attest");
+  for (const [i, salt] of salts.entries()) {
+    const names = (await page.locator(`#desk${i} input`).evaluateAll((all) => all.map((x) => x.value))).filter(Boolean).map(canonicalize);
+    const supplier = `0x${seen[i].data.slice(34, 74)}`, evidence = `0x${seen[i].data.slice(74)}`;
+    assert.equal(evidence, evidenceHash({ chainId: 31337, pool: seen[i].to, supplier, salt, names }), "the receipt belongs to the published hash");
+    assert.notEqual(evidence, keccak256(stringToHex(names.join("\n"))));
+    assert.equal((await page.content()).split(salt.slice(2)).length, 2, "a salt is on the page once");
+    assert.ok(await page.locator(`#desk${i}`).evaluate((d, s) => d.textContent.includes(s), salt), "at its own desk");
+  }
+  const secret = () => salts.filter((s) => [...v.sent, ...v.said].some((x) => x.includes(s.slice(2))));
+
+  assert.match(await v.act("drill"), /3 of 5 collapse.*\$200,000 of the \$400,000 committed \(50%\)/);
+  assert.deepEqual(await v.down(), ["Harbor Metals", "Ilara Components", "Vantage Optics"]);
+  await v.shot("collapse", true);
+  assert.equal(await v.left(), "2 of 3");
+  await page.click('[data-do="drill"]', { force: true }); await page.waitForTimeout(200); // the same slot again would only use up a drill
+  assert.equal(v.names().filter((n) => n === "drill").length, 1);
+  assert.match(await v.fine(), /already failed/);
+
+  await page.click('[data-do="invite"]');
+  await v.shot("newcomer");
+  let from = v.txs.length;
+  await v.act("join");
+  assert.deepEqual(v.names(from), JOIN);
+  assert.match(await v.act("drill"), /3 of 6 collapse.*\$200,000 of the \$500,000 committed \(40%, down from 50%\)/);
+  assert.ok(!(await v.down()).includes("Tidewater Castings"));
+  await v.shot("rerun");
+  for (const [who, reads] of [["Lender", 2], ["Verifier", 4], ["Harbor Metals", 5], ["Ilara Components", 0], ["A stranger", 0]]) {
+    assert.equal(await v.ask(who), reads, `${who} can read ${reads}`);
+    if (who === "Lender") await v.shot("lender-reads", true);
+  }
+  await page.evaluate(() => scrollTo(0, 0));
+  from = v.txs.length;
+  assert.match(await v.act("payout"), /\$500,000 paid out\. Vantage Optics received nothing/);
+  assert.deepEqual(v.names(from), ["settle", ...times(6, "claim")]);
+  await v.shot("paid");
+  assert.ok(await page.evaluate(() => document.querySelector(".say p").first), "the status line was never replaced");
+  assert.deepEqual(secret(), [], "no salt was sent or logged");
+  await v.fits("on a desktop");
+
+  // Not scripted: change the inputs so nobody shares anything, and the outcome must change.
+  await v.act("restart");
+  await page.fill('[data-dep="2.0"]', "port:DEHAM");
+  await page.fill('[data-dep="4.0"]', "nonsense");
+  assert.equal(await page.locator(".desk .bad").count(), 1);
+  from = v.txs.length;
+  assert.match(await v.act("sealFive"), /Check Vantage Optics, dependency 1\. Start with a scheme.*Nothing was sent/);
+  assert.equal(v.txs.length, from);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.dep), "4.0");
+  await page.fill('[data-dep="4.0"]', "port:BEANR");
+  assert.match(await v.say(), /look independent/, "the complaint goes once the entry is fixed");
+  await v.act("sealFive");
+  assert.match(await v.act("drill"), /Fewer than three collapse/);
+  assert.deepEqual(await v.down(), ["Harbor Metals"]);
+  await v.shot("edited-inputs");
+  await page.click('[data-slot="1.0"]');
+  await v.act("drill");
+  await page.click('[data-slot="1.1"]');
+  assert.match(await v.fine(), /last drill is kept/);
+  assert.equal(await page.getAttribute('[data-do="drill"]', "aria-disabled"), "true");
+  await v.done();
 }
 
-assert.match(await act("payout"), /\$500,000 paid out\. Vantage Optics received nothing/);
-await shot("paid");
+console.log("When something goes wrong");
+{
+  const v = await visit({ viewport: { width: 1280, height: 900 } }), { page } = v;
+  await v.start();
+  // The connection drops in the middle of the checks. Trying again carries on and repeats nothing.
+  v.refuse = (call) => call?.method === "eth_sendRawTransaction" && v.names().filter((n) => n === "attest").length === 2;
+  await v.act("sealFive", { fails: true });
+  assert.deepEqual(await page.locator(".acts button").allInnerTexts(), ["Try again", "Start over"]);
+  assert.ok(await page.locator('[data-dep="4.0"]').isDisabled(), "what was sealed cannot be edited");
+  v.refuse = () => false;
+  assert.match(await v.act("sealFive"), /refused Vantage Optics/);
+  assert.deepEqual(v.names(), ["fund", ...SEAL], "nothing was sent twice");
+  // A drill goes through but its answer is lost. It is read later, not run again: a pool has only three.
+  v.refuse = (call) => /Receipt|TransactionByHash/.test(call?.method) && v.names().includes("drill");
+  await v.act("drill", { fails: true });
+  v.refuse = () => false;
+  assert.match(await v.act("drill"), /3 of 5 collapse/);
+  assert.equal(v.names().filter((n) => n === "drill").length, 1);
+  assert.equal(await v.left(), "2 of 3");
+  // The lender and the verifier slip in a member that the page does not show. Nobody may agree to that.
+  const transport = http(RPC), pub = createPublicClient({ chain: hardhat, transport }), [lender, verifier, , , , , , , , extra] = Array.from({ length: 10 }, (_, i) => mnemonicToAccount("test test test test test test test test test test test junk", { addressIndex: i }));
+  for (const [account, functionName] of [[lender, "nominate"], [verifier, "admit"]]) {
+    const hash = await createWalletClient({ account, chain: hardhat, transport }).writeContract({ address: v.txs.at(-1).to, abi, functionName, args: [extra.address] });
+    await pub.waitForTransactionReceipt({ hash });
+  }
+  await page.click('[data-do="invite"]');
+  const from = v.txs.length;
+  assert.match(await v.act("join", { fails: true }), /Nobody agreed\. .*it has 7 members and this page shows 6/);
+  assert.deepEqual(v.names(from), ["nominate", "admit"], "no consent was sent");
+  await v.act("restart");
+  v.problems.length = 0; // the refused requests, which the browser logs
+  await v.done();
+}
+{
+  // No chain: say what is wrong, and carry on when it is back.
+  const v = await visit({ viewport: { width: 390, height: 844 } }, { chainId: 31337, rpc: "http://127.0.0.1:9" }), { page } = v;
+  await page.goto(URL_); await page.waitForSelector('[data-do="open"]', { timeout: 60000 });
+  assert.match(await v.say(), /No local chain is running\..*npm run demo/);
+  v.at = { chainId: 31337, rpc: RPC };
+  await v.act("open");
+  assert.match(await v.say(), /look independent/);
+  // Off the local chain the keys are public, and the page must say so wherever names are typed.
+  v.at = { chainId: 97, rpc: "http://127.0.0.1:9", mnemonic: "test test test test test test test test test test test junk" };
+  await page.reload(); await page.waitForSelector('[data-do="open"]', { timeout: 60000 });
+  assert.match(await v.say(), /test network does not answer right now/);
+  assert.match(await page.locator(".mode").innerText(), /keys are public.*Do not enter real suppliers/);
+  assert.match(await page.locator(".desks .warn").innerText(), /Do not enter real suppliers/);
+  assert.doesNotMatch(await page.locator("body").innerText(), /No names, no amounts|Mock mode/);
+  assert.ok(!v.problems.some((p) => p.startsWith("outside")), "no outside request");
+  v.problems.length = 0;
+  await v.done();
+}
 
-// Not scripted: change the inputs so nobody shares anything, and the outcome must change.
-await act("restart");
-await page.fill('[data-dep="2.0"]', "port:DEHAM");
-await page.fill('[data-dep="4.0"]', "nonsense");
-assert.equal(await page.locator(".desk .bad").count(), 1);
-await page.fill('[data-dep="4.0"]', "port:BEANR");
-await act("sealFive");
-assert.match(await act("drill"), /Fewer than three collapse/);
-assert.deepEqual(await down(), ["Harbor Metals"]);
-await shot("edited-inputs");
+console.log("The story, by touch on a small phone");
+{
+  const v = await visit({ ...pw.devices["iPhone SE"], defaultBrowserType: undefined }), { page } = v;
+  const inView = (what) => page.locator(what).first().evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; });
+  const strip = (to) => page.locator(".cut").evaluate((c, x) => { if (x !== undefined) c.scrollLeft = x; return Math.round(c.scrollLeft); }, to);
+  await v.start();
+  assert.equal(page.viewportSize().width, 320);
+  await v.fits("at the start");
+  assert.ok(await page.locator(".hint").isVisible(), "a hint that the strip scrolls");
+  // Below 16px an iPhone zooms in, and a finger needs 44px.
+  for (const f of await page.locator("input, select").evaluateAll((all) => all.map((e) => ({ tag: e.tagName, px: parseFloat(getComputedStyle(e).fontSize), high: e.offsetHeight, off: ["autocapitalize", "autocorrect", "spellcheck"].map((a) => e.getAttribute(a)).join() })))) {
+    assert.ok(f.px >= 16 && f.high >= 44, JSON.stringify(f));
+    if (f.tag === "INPUT") assert.equal(f.off, "off,off,false");
+  }
+  // A phone keyboard replaces the word it is composing. That only works while the field stays the same element.
+  await page.locator('[data-dep="0.2"]').tap();
+  const keyboard = await v.context.newCDPSession(page);
+  for (const part of ["p", "po", "por", "port", "port:", "port:n", "port:nl", "port:nlr", "port:nlrt"]) await keyboard.send("Input.imeSetComposition", { text: part, selectionStart: part.length, selectionEnd: part.length });
+  await keyboard.send("Input.insertText", { text: "port:nlrtm" });
+  assert.equal(await page.inputValue('[data-dep="0.2"]'), "port:nlrtm");
+  assert.equal(await page.locator("#desk0 small").last().innerText(), "port:nlrtm");
+  await page.fill('[data-dep="0.2"]', "");
 
-await page.setViewportSize({ width: 390, height: 844 });
-await shot("phone");
-assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, "no sideways scroll on a phone");
-assert.deepEqual(problems, []);
+  // A wrong entry far down the page is named, and the page goes there.
+  await page.fill('[data-dep="3.1"]', "cloud:aws/us-east1");
+  await page.evaluate(() => scrollTo(0, 0));
+  assert.match(await v.act("sealFive"), /Check Osei Packaging, dependency 2\. .*Did you mean us-east-1\?/);
+  assert.ok(await inView('[data-dep="3.1"]')); assert.ok(await inView('[data-dep="3.1"] + small'));
+  assert.equal(await page.getAttribute('[data-dep="3.1"]', "aria-invalid"), "true");
+  await v.shot("phone-wrong-entry");
+  await page.fill('[data-dep="3.1"]', "cloud:aws/us-east-1");
+  assert.equal(await page.getAttribute('[data-dep="3.1"]', "aria-invalid"), null);
+
+  // The strip stays where a finger left it while everything around it changes, and so does the focus.
+  await page.evaluate(() => scrollTo(0, 0)); await strip(200);
+  await v.act("sealFive");
+  assert.equal(await strip(), 200);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.do), "drill", "the pressed button keeps the focus");
+  assert.match(await v.act("drill"), /3 of 5 collapse/);
+  assert.equal(await strip(), 200);
+  assert.equal(await page.locator(".map .down").count(), 3, "all three are on the small map");
+  assert.ok(await inView(".map"));
+  await v.shot("phone-collapse", true);
+  await v.press('[data-do="invite"]');
+  await page.waitForTimeout(800); // it scrolls there
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.do), "join", "no keyboard over a field out of sight");
+  assert.ok(await page.locator(".col").last().evaluate((c) => { const r = c.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), "the newcomer is in view");
+  await v.act("join");
+  await v.fits("with the old amount struck out");
+  assert.match(await v.act("drill"), /40%, down from 50%/);
+
+  // The answer to "Ask" appears next to it.
+  await page.selectOption("select", { label: "Lender" });
+  await v.press('[data-do="tryReading"]');
+  assert.ok(await inView(".heard")); await v.idle();
+  assert.match(await page.locator(".heard").innerText(), /Lender can read 2 of these 7/);
+  assert.ok(await inView(".heard")); assert.equal(await page.locator("tr.no").count(), 5);
+  await v.shot("phone-lender-refused");
+  v.refuse = (call) => call?.method === "eth_call"; const before = v.problems.length;
+  await v.press('[data-do="tryReading"]'); await page.waitForTimeout(60); await v.idle();
+  assert.match(await page.locator(".heard").innerText(), /did not go through/); assert.ok(await inView(".heard strong"));
+  v.refuse = () => false; v.problems.length = before;
+
+  await page.evaluate(() => scrollTo(0, 0));
+  assert.match(await v.act("payout"), /\$500,000 paid out/);
+  assert.equal(await page.locator(".ledger li:visible").count(), 6);
+  await v.press('[data-do="fold"]');
+  assert.equal(await page.locator(".ledger li:visible").count(), await page.locator(".ledger li").count());
+  await v.fits("at the end");
+  // Red text on the page colour has to stay readable.
+  const faint = await page.evaluate(() => {
+    const light = (c) => c.match(/\d+/g).slice(0, 3).map((x) => x / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i], 0.05);
+    const page = light(getComputedStyle(document.body).backgroundColor);
+    return [...document.querySelectorAll(".mode b, .plate b, .plate p, .no td:last-child, .yes td:last-child, .tag, .fine, small")].map((e) => [e.className || e.tagName, page / light(getComputedStyle(e).color)]).filter(([, r]) => r < 4.5);
+  });
+  assert.deepEqual(faint, []);
+  await v.done();
+}
 console.log("e2e passed");
 await browser.close();
