@@ -139,7 +139,7 @@ console.log("The story, on a desktop");
   assert.match(await v.say(), /look independent/, "the complaint goes once the entry is fixed");
   await v.act("sealFive");
   assert.match(await v.act("drill"), /Fewer than three collapse/);
-  assert.deepEqual(await v.down(), ["Harbor Metals"]);
+  assert.deepEqual(await v.down(), [], "below three, no supplier learns anything either");
   await v.shot("edited-inputs");
   await page.click('[data-slot="1.0"]');
   await v.act("drill");

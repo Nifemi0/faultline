@@ -311,7 +311,7 @@ function sentence() {
     const moved = was && share(was) !== now ? `, ${now < share(was) ? "down" : "up"} from ${share(was)}%` : "";
     return last.collapsed
       ? `<strong>${last.collapsed} of ${n} collapse.</strong> ${usd(last.loss)} of the ${usd(lent)} committed (${now}%${moved}) sat on one dependency nobody could see.`
-      : `<strong>Fewer than three collapse.</strong> The contract will not say how many: a count of one or two could identify a supplier.`;
+      : `<strong>Fewer than three collapse.</strong> The contract tells nobody who or how many: one or two could be singled out.`;
   }
   if (n > START.length) return `${esc(fresh.name)} was offered ${usd(fresh.advance)}. ${last ? "Run the same failure again and compare." : "Now pick a sealed slot and fail it."}`;
   const refused = suppliers.filter((s) => s.advance === 0n);
