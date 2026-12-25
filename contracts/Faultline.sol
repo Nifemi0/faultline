@@ -30,7 +30,7 @@ contract Faultline is ZamaBscConfig, ReentrancyGuardTransient {
     /// Slots checked per `assessNext` call. All four at once passes Zama's 20M HCU limit from the
     /// seventh member on, so the work is split in two.
     uint256 public constant SLOTS_PER_STEP = 2;
-    /// Drill and report figures about fewer suppliers than this read as zero.
+    /// Drill and report figures about fewer suppliers than this read as zero, for everybody.
     uint64 public constant MIN_REVEAL = 3;
     /// No pool gets more drills than this. Each drill that returns a figure tells the lender that the
     /// owner of the drilled slot is in the group; see README for how far three drills get it.
@@ -86,14 +86,14 @@ contract Faultline is ZamaBscConfig, ReentrancyGuardTransient {
     IERC7984 public immutable token;
     uint64 public immutable cap;
 
-    /// Lifetime budget, visible to suppliers before they submit anything.
+    /// Lifetime budget, visible to suppliers before they submit anything. The first release of
+    /// repayments ends it early; see `releaseRepayments`.
     uint256 public drillsLeft;
     uint256 public assessed;
     bytes32 public rosterHash;
     bytes32 public reportedFor;
 
     address[] private _roster;
-    bytes32[] private _hashes;
     mapping(address => Member) private _m;
     mapping(address => bool) public nominated;
     mapping(address => uint256) private _seat; // index + 1
@@ -118,9 +118,11 @@ contract Faultline is ZamaBscConfig, ReentrancyGuardTransient {
     uint64 public batch = 1;
     uint256 public repayers;
     uint256 public releaseAfter;
-    /// The last settlement that could have set money aside. `COLLECT_WINDOW` counts from here.
+    /// The last settlement that could have set money aside, zero before the first. `COLLECT_WINDOW`
+    /// counts from here.
     uint256 public settledAt;
-    bool private _unsettled;
+    bool private _funded;
+    bool private _unsettled; // money or members have come since then
 
     event Nominated(address indexed supplier);
     event NominationWithdrawn(address indexed supplier);
@@ -190,7 +192,7 @@ contract Faultline is ZamaBscConfig, ReentrancyGuardTransient {
         token = token_;
         cap = cap_;
         drillsLeft = drillBudget;
-        rosterHash = keccak256(abi.encode(address(this), block.chainid));
+        rosterHash = _hashRoster();
         _free = _keep(FHE.asEuint64(0));
         _incoming = _keep(FHE.asEuint64(0));
     }
@@ -216,28 +218,44 @@ contract Faultline is ZamaBscConfig, ReentrancyGuardTransient {
         if (!nominated[supplier]) revert NotNominated();
         if (_seat[supplier] != 0) revert AlreadyMember();
         if (_roster.length == MAX_MEMBERS) revert RosterFull();
-        _hashes.push(rosterHash);
-        rosterHash = keccak256(abi.encode(rosterHash, supplier));
         _roster.push(supplier);
         _seat[supplier] = _roster.length;
+        rosterHash = _hashRoster();
         emit RosterChanged(rosterHash, _roster.length, supplier, true);
     }
 
-    /// Removes the newest member if it has not been assessed. The roster hash returns to its earlier
-    /// value, so consents already given to that roster count again and one holdout cannot freeze a pool.
-    /// The verifier keeps read access to anything the member had already opened to it.
-    function removeLast() external {
+    /// Removes a member that has not been assessed, for example because its documents did not check out.
+    /// Those who stay must agree to the shorter list, but do not have to submit again. The verifier keeps
+    /// read access to anything the member had already opened to it.
+    function remove(address supplier) public {
         if (msg.sender != lender && msg.sender != verifier) revert NotLender();
-        if (_roster.length == assessed) revert NothingToAssess();
-        address supplier = _roster[_roster.length - 1];
+        uint256 seat = _seat[supplier];
+        if (seat == 0) revert NotMember();
+        if (seat <= assessed) revert AlreadyAssessed();
+        for (uint256 i = seat; i < _roster.length; ++i) {
+            _roster[i - 1] = _roster[i];
+            _seat[_roster[i]] = i;
+        }
         _roster.pop();
-        nextSlot = 0;
-        rosterHash = _hashes[_hashes.length - 1];
-        _hashes.pop();
         delete _seat[supplier];
         delete _m[supplier];
         delete nominated[supplier];
+        nextSlot = 0;
+        rosterHash = _hashRoster();
         emit RosterChanged(rosterHash, _roster.length, supplier, false);
+    }
+
+    /// Removes the newest member. The roster hash is back at its earlier value, so an agreement to that
+    /// list which nobody has replaced counts again, and one holdout cannot freeze a pool.
+    function removeLast() external {
+        if (_roster.length == 0) revert NotMember();
+        remove(_roster[_roster.length - 1]);
+    }
+
+    /// Depends on nothing but this pool and the members in their order.
+    function _hashRoster() private view returns (bytes32 h) {
+        h = keccak256(abi.encode(address(this), block.chainid));
+        for (uint256 i; i < _roster.length; ++i) h = keccak256(abi.encode(h, _roster[i]));
     }
 
     /// A member agrees to be analysed together with exactly this roster.
@@ -328,8 +346,10 @@ contract Faultline is ZamaBscConfig, ReentrancyGuardTransient {
             _peakOthers = zero;
         } else {
             advance = FHE.select(FHE.le(FHE.add(_carried, advance), cap), advance, zero);
-            euint64 crowdedLoss = FHE.select(FHE.ge(_others, MIN_REVEAL - 1), FHE.add(_crowded, advance), zero);
-            _peakLoss = FHE.max(_peakLoss, crowdedLoss);
+            if (batch == 1) {
+                euint64 loss = FHE.select(FHE.ge(_others, MIN_REVEAL - 1), FHE.add(_crowded, advance), zero);
+                _peakLoss = FHE.max(_peakLoss, loss);
+            }
             _peakOthers = FHE.max(_peakOthers, _others);
         }
         _keep(_peakLoss);
@@ -389,32 +409,39 @@ contract Faultline is ZamaBscConfig, ReentrancyGuardTransient {
 
     /// Fails one submitted dependency. `target` is an encrypted slot number (member * SLOTS + slot), so
     /// observers and suppliers do not learn which was picked. There is deliberately no way to pass in
-    /// a guessed identifier. The lender gets two figures; each member can read only its own outcome.
+    /// a guessed identifier. The lender gets two figures, and each member can read whether it falls
+    /// itself. All of it stays zero below MIN_REVEAL: otherwise one supplier that works with the lender
+    /// could tell it from its own outcome that the two of them share the dependency in that slot.
     function drill(externalEuint8 target, bytes calldata proof) external onlyLender returns (uint256 id) {
         _requireAssessed();
         if (drillsLeft == 0) revert DrillBudgetSpent();
         --drillsLeft;
         id = _drills.length;
 
+        uint256 n = _roster.length;
         euint64 failed = _pick(FHE.fromExternal(target, proof));
         euint64 zero = FHE.asEuint64(0);
         euint64 sum;
-        for (uint256 i; i < _roster.length; ++i) {
+        ebool[] memory uses = new ebool[](n);
+        for (uint256 i; i < n; ++i) {
             Member storage m = _m[_roster[i]];
-            ebool hit = _uses(m, failed);
-            FHE.allowThis(hit);
-            FHE.allow(hit, _roster[i]);
-            _hit[id][_roster[i]] = hit;
-            euint64 part = FHE.select(hit, m.weight, zero);
+            uses[i] = _uses(m, failed);
+            euint64 part = FHE.select(uses[i], m.weight, zero);
             sum = i == 0 ? part : FHE.add(sum, part);
         }
         euint64 count = FHE.shr(sum, 56);
         ebool enough = FHE.ge(count, MIN_REVEAL);
+        for (uint256 i; i < n; ++i) {
+            ebool hit = FHE.and(uses[i], enough);
+            FHE.allowThis(hit);
+            FHE.allow(hit, _roster[i]);
+            _hit[id][_roster[i]] = hit;
+        }
         _drills.push(
             Drill({
                 collapsed: _give(FHE.select(enough, count, zero), lender),
                 loss: _give(FHE.select(enough, FHE.and(sum, MONEY), zero), lender),
-                members: uint32(_roster.length)
+                members: uint32(n)
             })
         );
         emit Drilled(id, drillsLeft);
@@ -434,7 +461,8 @@ contract Faultline is ZamaBscConfig, ReentrancyGuardTransient {
     ///  - lent: approved and not come back. A repayment counts as lent until its batch is released.
     ///  - peakLoss, peakCount: the most money, and the most suppliers, ever found behind one dependency
     ///    at an assessment. Only dependencies with MIN_REVEAL users count, and the two figures may come
-    ///    from different ones. They are historical peaks: repayments do not lower them.
+    ///    from different ones. They are historical peaks: repayments do not lower them, and after the
+    ///    first release of repayments peakLoss stands still.
     function report() external onlyLender returns (uint256 id) {
         _requireAssessed();
         if (reportedFor == rosterHash) revert AlreadyReported();
@@ -465,6 +493,7 @@ contract Faultline is ZamaBscConfig, ReentrancyGuardTransient {
     /// any other way is not counted and cannot be taken out again.
     function fund(externalEuint64 amount, bytes calldata proof) external onlyLender nonReentrant {
         _free = _keep(FHE.add(_free, _pull(FHE.fromExternal(amount, proof))));
+        _funded = true;
         _unsettled = true;
         emit Funded();
     }
@@ -497,7 +526,7 @@ contract Faultline is ZamaBscConfig, ReentrancyGuardTransient {
             m.owed = _give(FHE.add(m.owed, FHE.select(enough, m.due, zero)), supplier);
             m.due = _give(FHE.select(enough, zero, m.due), supplier);
         }
-        if (_unsettled) {
+        if (_funded && _unsettled) {
             _unsettled = false;
             settledAt = block.timestamp;
         }
@@ -517,9 +546,11 @@ contract Faultline is ZamaBscConfig, ReentrancyGuardTransient {
     }
 
     /// Takes at most what the caller has drawn. The money joins a batch and reaches the lender with it.
+    /// Nobody can have collected anything before the first settlement of a funded pool. Without that
+    /// check three suppliers could end the drills with empty repayments before the lender pays in.
     function repay(externalEuint64 amount, bytes calldata proof) external onlyMember nonReentrant {
         Member storage m = _m[msg.sender];
-        if (!m.claimed) revert NotClaimed();
+        if (!m.claimed || settledAt == 0) revert NotClaimed();
         euint64 sent = _pull(FHE.min(FHE.fromExternal(amount, proof), m.drawn));
         m.drawn = _give(FHE.sub(m.drawn, sent), msg.sender);
         m.advance = _give(FHE.sub(m.advance, sent), msg.sender);
@@ -536,6 +567,10 @@ contract Faultline is ZamaBscConfig, ReentrancyGuardTransient {
     /// covenant. Anyone may call, once REPAY_BATCH suppliers are in the batch or nobody new has joined it
     /// for REPAY_MAX_WAIT. Each newcomer restarts the wait: otherwise one early token repayment by a
     /// friend of the lender would leave the next supplier's amount bare at once.
+    ///
+    /// The first release ends the drills and freezes `peakLoss`. Two figures about one dependency, one
+    /// from before and one from after, would show how much of the batch came from the suppliers behind
+    /// it, and that can be a single one. A lender should drill before it funds the pool.
     function releaseRepayments() external nonReentrant {
         if (repayers < REPAY_BATCH && (releaseAfter == 0 || block.timestamp < releaseAfter)) revert BatchTooSmall();
         _free = _keep(FHE.add(_free, _incoming));
@@ -544,6 +579,7 @@ contract Faultline is ZamaBscConfig, ReentrancyGuardTransient {
         ++batch;
         repayers = 0;
         releaseAfter = 0;
+        drillsLeft = 0;
         _unsettled = true;
         emit RepaymentsReleased();
     }
