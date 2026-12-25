@@ -41,7 +41,7 @@
     "demo": "npm run compile && node scripts/demo.mjs",
     "e2e": "node scripts/e2e.mjs",
     "build": "npm run compile && vite build",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "npm run compile && tsc -p tsconfig.json",
     "deploy:local": "hardhat run scripts/deploy.ts --network localhost",
     "preflight:bsc": "node scripts/preflight.mjs",
     "odds": "node scripts/odds.mjs",
