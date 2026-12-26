@@ -43,7 +43,7 @@ Check the button names against the page before recording.
 7. `node scripts/fund-demo.mjs web/public/deployment.json 0.002` gives the other accounts gas. On the local chain one full story takes 66.5M gas from the lender, 2.4M from each supplier and 0.9M from the verifier. At the network's minimum price that is about 0.007, 0.0003 and 0.0001 tBNB. Check this against real gas after the first run.
 8. `npm run live` runs the whole story without the page and prints each step; `scripts/live.ts` says what it needs. With `LOCAL=http://127.0.0.1:4245` it rehearses on a local chain; that has been done. It ran on BSC testnet on 26 December, and so did the page. One story costs about 0.004 tBNB, of which the lender pays 0.003. **The page takes about 9 minutes for the whole story, so cut the waiting out of the video.**
 9. `npm run demo` still serves the page locally, but it now uses BSC testnet. Run the full flow there too.
-10. `npm run build` and host `dist/` on a static host.
+10. `DEMO_MNEMONIC="the phrase" npm run site` puts the landing page and the demo in `site/`. Host that folder on a static host. **The phrase is public from then on.**
 
 **Nothing in the public demo is secret.** The phrase is public, so anyone can read as any supplier, as the verifier or as the lender, and can go on doing so later: what was typed stays on the chain. **Visitors must not enter the names of real suppliers.** The page has to say this next to the input fields, and so should the X post. The secrecy is real only when every party holds its own key.
 

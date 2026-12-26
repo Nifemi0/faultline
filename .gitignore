@@ -5,3 +5,4 @@ dist
 .env
 web/public/deployment.json
 .env*
+site/

@@ -1,7 +1,7 @@
 import { calm, createStage, headline } from "./stage.js";
 import { FRAG } from "./glass.glsl.js";
 
-const DEMO_URL = ""; // the public demo address, once there is one. The link stays hidden until then.
+const DEMO_URL = ""; // where the demo is. `npm run site` fills this in; the links stay hidden until then.
 
 const $ = (id) => document.getElementById(id);
 const rows = [...$("suppliers").children];
@@ -77,6 +77,9 @@ function reset() {
   $("fact").textContent = "Made-up suppliers. Amounts in thousands."; $("go").textContent = "Fail the hidden part"; step = "whole";
 }
 $("go").addEventListener("click", () => ({ whole: fail, failed: join, joined: fail, end: reset })[step]());
-if (DEMO_URL) { $("demo").href = DEMO_URL; $("demo-row").hidden = false; }
+if (DEMO_URL) {
+  $("demo-row").hidden = false;
+  for (const id of ["demo", "act", "act-phone"]) { $(id).href = DEMO_URL; $(id).textContent = "Open the demo"; $(id).removeAttribute("data-play"); }
+}
 say("Your backup plan has the same point of failure", "as your original plan.");
 window.__stage = stage;

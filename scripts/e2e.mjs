@@ -276,7 +276,7 @@ console.log("The story, by touch on a small phone");
   const faint = await page.evaluate(() => {
     const light = (c) => c.match(/\d+/g).slice(0, 3).map((x) => x / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i], 0.05);
     const page = light(getComputedStyle(document.body).backgroundColor);
-    return [...document.querySelectorAll(".mode b, .plate b, .plate p, .no td:last-child, .yes td:last-child, .tag, .fine, small")].map((e) => [e.className || e.tagName, page / light(getComputedStyle(e).color)]).filter(([, r]) => r < 4.5);
+    return [...document.querySelectorAll(".mode b, .plate b, .plate p, .no td:last-child, .yes td:last-child, .tag, .fine, small")].map((e) => [e.className || e.tagName, ((a, b) => Math.max(a, b) / Math.min(a, b))(page, light(getComputedStyle(e).color))]).filter(([, r]) => r < 4.5);
   });
   assert.deepEqual(faint, []);
   await v.done();

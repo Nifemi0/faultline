@@ -19,21 +19,21 @@
   <ul id="links">
     <li><a href="#how">How it works</a></li>
     <li><a href="#proof">What's proven</a></li>
-    <li class="phone"><a href="#top" data-play>Fail the part</a></li>
+    <li class="phone"><a id="act-phone" href="#top" data-play>Fail the part</a></li>
   </ul>
-  <a class="act" href="#top" data-play>Fail the part</a>
+  <a class="act" id="act" href="#top" data-play>Fail the part</a>
 </nav>
 <main>
   <section class="stage" aria-label="Fail the hidden part">
     <canvas id="scene" aria-hidden="true"></canvas>
     <h1 id="line" aria-live="polite">Your backup plan has the same point of failure as your original plan.</h1>
     <ul class="suppliers" id="suppliers">
-      <li><b>Polder</b><span>optics</span><strong>18</strong></li>
-      <li data-hit><b>Kestrel</b><span>moulding</span><strong>34</strong></li>
-      <li data-hit><b>Anwar</b><span>circuits</span><strong>22</strong></li>
-      <li data-hit><b>Ibeji</b><span>cells</span><strong>15</strong></li>
-      <li><b>Tamaris</b><span>cable</span><strong>11</strong></li>
-      <li id="sixth" hidden><b>Maro</b><span>glass</span><strong>22</strong></li>
+      <li><b>Northgate</b><span>circuits</span><strong>18</strong></li>
+      <li data-hit><b>Harbor</b><span>metals</span><strong>34</strong></li>
+      <li data-hit><b>Ilara</b><span>components</span><strong>22</strong></li>
+      <li data-hit><b>Vantage</b><span>optics</span><strong>15</strong></li>
+      <li><b>Osei</b><span>packaging</span><strong>11</strong></li>
+      <li id="sixth" hidden><b>Tidewater</b><span>castings</span><strong>22</strong></li>
     </ul>
     <div class="controls">
       <button id="go" type="button">Fail the hidden part</button>
@@ -46,9 +46,9 @@
     <h2><span>The list stays sealed.</span> <span>The risk doesn't.</span></h2>
     <div class="sheet">
       <div class="half">
-        <h3>Who can read Kestrel's list?</h3>
-        <div class="views" role="group" aria-label="Look at Kestrel's list as">
-          <button type="button" aria-pressed="false" data-view="own">Kestrel</button>
+        <h3>Who can read Harbor's list?</h3>
+        <div class="views" role="group" aria-label="Look at Harbor's list as">
+          <button type="button" aria-pressed="false" data-view="own">Harbor</button>
           <button type="button" aria-pressed="true" data-view="lender">Lender</button>
           <button type="button" aria-pressed="false" data-view="verifier">Verifier</button>
           <button type="button" aria-pressed="false" data-view="public">Public</button>
@@ -58,7 +58,7 @@
       </div>
       <div class="half weigh">
         <h3>How much can rest on one part?</h3>
-        <p class="say" id="outcome" aria-live="polite">With a limit of 70 thousand, Kestrel and Anwar are paid 56. Ibeji's 15 would pass the limit, so it is offered zero.</p>
+        <p class="say" id="outcome" aria-live="polite">With a limit of 70 thousand, Harbor and Ilara are paid 56. Vantage's 15 would pass the limit, so it is offered zero.</p>
         <div class="carry" id="carry">
           <div class="load" id="load"></div>
           <div class="cut" id="cut"></div>
@@ -72,10 +72,10 @@
 
   <section class="part proof" id="proof">
     <div>
-      <h2><span>It works on a local copy.</span> <span>Not finished on the real network yet.</span></h2>
+      <h2><span>It runs on a real test network.</span> <span>With real encryption.</span></h2>
       <dl>
-        <div><dt>Done</dt><dd>Contract, tests, local simulation</dd></div>
-        <div><dt>Next</dt><dd>The full story on BSC testnet</dd></div>
+        <div><dt>Done</dt><dd>The full story on BSC testnet, 26 December 2026. <a href="https://testnet.bscscan.com/address/0xf736e10ef2c0aaca11f76a6df9c9d5389f43a632">See the pool</a></dd></div>
+        <div><dt>Next</dt><dd>An outside security review, before any real money</dd></div>
       </dl>
     </div>
     <div>

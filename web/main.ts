@@ -1,4 +1,3 @@
-import "@fontsource-variable/archivo/wdth.css";
 import "@fontsource/spline-sans-mono/400.css";
 import "./style.css";
 import type { Hex } from "viem";
@@ -40,14 +39,16 @@ function reset() {
 
 let busy = "", spot: "say" | "ask" | "door" = "say"; // what is going on, and next to which control it is shown
 let plan = 0, sentBefore = 0; // transactions this run needs, and how many there were before it
+let begun = 0, usual = 0; // when this run started, and how many seconds it usually takes on the test network
 let halt: { title: string; text: string; entry?: boolean } | undefined;
 let whole = false; // the ledger on a phone: everything, or only the latest
 
-async function run(name: string, label: string, job: () => Promise<void>, { where = "say" as typeof spot, needs = 0 } = {}) {
+async function run(name: string, label: string, job: () => Promise<void>, { where = "say" as typeof spot, needs = 0, seconds = 0 } = {}) {
   if (busy) return;
   const again = !!unfinished && !!chain && where === "say";
   busy = label; spot = where; halt = undefined;
   plan = again ? 0 : needs; sentBefore = chain?.log.length ?? 0;
+  begun = Date.now(); usual = again ? 0 : seconds;
   render();
   try { if (again) await catchUp(); await job(); if (where !== "ask") unfinished = ""; } catch (e: any) {
     if (!(e instanceof Stop)) console.error(e);
@@ -189,7 +190,7 @@ const sealFive = () => sound(suppliers) && run("sealFive", "Opening the pool", a
   for (const s of suppliers) await prove(s);
   await assess();
   picked = { seat: 0, slot: await slotOfFirstName(suppliers[0]) };
-}, { needs: chain!.isMock ? 40 : 41 });
+}, { needs: chain!.isMock ? 40 : 41, seconds: 240 });
 
 /** Suggests a slot to fail, using only what the first supplier can read about itself. */
 async function slotOfFirstName(s: Supplier) {
@@ -202,7 +203,7 @@ function resting() {
   const n = suppliers.length;
   if (!drillsLeft) return "All three drills of this pool are used. They never refill.";
   if (drillsLeft === 1n && n === START.length) return "The last drill is kept for after a sixth supplier joins, so you can compare.";
-  if (drills.some((d) => d.members === n && d.seat === picked!.seat && d.slot === picked!.slot)) return `This slot has already failed with ${n} suppliers. Pick another${n === START.length ? ", or add a supplier" : ""}.`;
+  if (drills.some((d) => d.members === n && d.seat === picked!.seat && d.slot === picked!.slot)) return `This box has already failed with ${n} suppliers. Pick another${n === START.length ? ", or add a supplier" : ""}.`;
   return "";
 }
 
@@ -224,7 +225,7 @@ const drill = () => run("drill", "Failing the dependency on ciphertext", async (
     [s.hit] = (await c.decrypt(account(s), [await c.read("hitHandle", [id, account(s).address])])) as boolean[];
   }
   drills.push({ ...sending!, collapsed, loss, members: d.members });
-});
+}, { seconds: 55 });
 
 function invite() {
   suppliers.push(make(NEWCOMER, suppliers.length)); suppliers.forEach((s) => (s.hit = undefined));
@@ -245,7 +246,7 @@ const join = () => sound(suppliers.slice(-1)) && run("join", "Verifier admits th
   await assess();
   const told = [...drills].reverse().find((d) => d.collapsed);
   if (told) picked = { seat: told.seat, slot: told.slot }; // the same failure again, now for six
-}, { needs: 13 });
+}, { needs: 13, seconds: 85 });
 
 const payout = () => run("payout", "Setting every advance aside in one step", async () => {
   const c = chain!;
@@ -257,7 +258,7 @@ const payout = () => run("payout", "Setting every advance aside in one step", as
     [s.paid] = (await c.decrypt(account(s), [await c.read("drawnHandle", [account(s).address])])) as bigint[];
   }
   paid = true;
-}, { needs: 1 + suppliers.length });
+}, { needs: 1 + suppliers.length, seconds: 95 });
 
 const asker = () => (viewer === "lender" ? chain!.lender : viewer === "verifier" ? chain!.verifier : viewer === "stranger" ? chain!.accounts[8] : account(suppliers[Number(viewer)]));
 const tryReading = () => run("tryReading", "Asking the access list", async () => {
@@ -267,8 +268,8 @@ const tryReading = () => run("tryReading", "Asking the access list", async () =>
   readings = [
     ...target.handles.map((handle, i) => ({ label: `${target.name}, dependency ${i + 1}`, handle, id: true })),
     { label: `${target.name}, advance`, handle: await c.read("advanceHandle", [account(target).address]) },
-    { label: "Pool total committed", handle: r.lent },
-    { label: "Peak behind one shared dependency", handle: r.peakLoss },
+    { label: "Total promised by the pool", handle: r.lent },
+    { label: "Most behind one hidden dependency", handle: r.peakLoss },
   ];
   for (const x of readings) {
     step(`Asking for ${x.label}`);
@@ -301,12 +302,12 @@ const open = () => run("open", "Connecting to the chain", async () => {
 
 function sentence() {
   if (halt && spot !== "ask") return `<strong>${esc(halt.title)}</strong> ${esc(halt.text)}`;
-  if (busy && spot === "say") return `${esc(busy)}<span class="dots" aria-hidden="true"></span>`;
+  if (busy && spot === "say") return `<strong>${esc(busy)}</strong><span class="dots" aria-hidden="true"></span>`;
   const n = suppliers.length, fresh = suppliers.at(-1)!, last = drills.at(-1);
   if (unfinished && chain) return "<strong>The last step stopped halfway.</strong> Try again to carry on from there.";
   if (paid) return `<strong>${usd(suppliers.reduce((a, s) => a + s.paid!, 0n))} paid out.</strong> ${suppliers.filter((s) => !s.paid).map((s) => esc(s.name)).join(", ") || "Nobody"} received nothing. On chain every payment looks the same.`;
-  if (!pool) return "Five suppliers look independent. Each one names what it depends on, privately. Edit any of them, then seal.";
-  if (fresh.state === "draft") return `${esc(fresh.name)} wants to join. All five current suppliers must agree before it is analysed with them.`;
+  if (!pool) return `<strong>You are the lender.</strong> Five suppliers look independent, and each wants ${usd(TICKET)}. Do any of them rely on the same thing? They won't tell you.`;
+  if (fresh.state === "draft") return `<strong>${esc(fresh.name)} wants to join.</strong> All five current suppliers must agree before it is analysed with them.`;
   if (last?.members === n) {
     const { lent } = reports.at(-1)!, now = share(last), was = drills.find((d) => d.seat === last.seat && d.slot === last.slot && d.members < n && d.collapsed);
     const moved = was && share(was) !== now ? `, ${now < share(was) ? "down" : "up"} from ${share(was)}%` : "";
@@ -314,11 +315,11 @@ function sentence() {
       ? `<strong>${last.collapsed} of ${n} collapse.</strong> ${usd(last.loss)} of the ${usd(lent)} committed (${now}%${moved}) sat on one dependency nobody could see.`
       : `<strong>Fewer than three collapse.</strong> The contract tells nobody who or how many: one or two could be singled out.`;
   }
-  if (n > START.length) return `${esc(fresh.name)} was offered ${usd(fresh.advance)}. ${last ? "Run the same failure again and compare." : "Now pick a sealed slot and fail it."}`;
+  if (n > START.length) return `<strong>${esc(fresh.name)} was offered ${usd(fresh.advance)}.</strong> ${last ? "Run the same failure again and compare." : "Now pick a sealed box and fail it."}`;
   const refused = suppliers.filter((s) => s.advance === 0n);
   return refused.length
-    ? `The pool refused ${refused.map((s) => esc(s.name)).join(" and ")}: paying would put more than ${usd(CAP)} behind one hidden dependency. Now pick a sealed slot and fail it.`
-    : `Every advance fits under the ${usd(CAP)} limit. Pick a sealed slot and fail it.`;
+    ? `<strong>The pool refused ${refused.map((s) => esc(s.name)).join(" and ")}.</strong> Paying would put more than ${usd(CAP)} behind one hidden dependency. Pick a sealed box and pretend it breaks.`
+    : `<strong>Every advance fits under the ${usd(CAP)} limit.</strong> Pick a sealed box and pretend it breaks.`;
 }
 /** Per cent of the money committed at the time that stood behind the drilled dependency. */
 function share(d: Drill) {
@@ -341,25 +342,44 @@ function action() {
 let offered = "";
 const actions = () => (busy && offered ? offered.replace(/ aria-disabled="true"/g, "").replace(/<button /g, `<button aria-disabled="true" `) : (offered = action()));
 
+/** How far this run is, so that a wait of minutes on a real network does not look like a page that hangs. */
+function gauge() {
+  const sent = Math.min(chain!.log.length - sentBefore, plan), gone = (Date.now() - begun) / 1000;
+  // Reading the answers back takes time after the last transaction, so the bar is only full when the run ends.
+  const part = live && usual ? Math.min(0.97, Math.max(gone / usual, plan ? (sent / plan) * 0.9 : 0)) : plan ? sent / plan : 0.5;
+  const left = usual - gone, time = !live || !usual ? "" : left > 90 ? `about ${Math.round(left / 60)} minutes left` : left > 45 ? "about a minute left" : left > 5 ? "less than a minute left" : "the network is slow, still working";
+  return `<span class="bar" aria-hidden="true"><i style="width:${(part * 100).toFixed(1)}%"></i></span>${[plan ? `${sent} of ${plan} transactions` : "", time].filter(Boolean).join(", ")}`;
+}
+setInterval(() => { if (busy && spot === "say" && live) patch($(".fine"), fine()); }, 1000);
+
 /** The line under the buttons. */
 function fine() {
   if (busy && spot === "door") return `${busy}…`;
-  if (busy && spot === "say") return plan ? `${Math.min(chain!.log.length - sentBefore, plan)} of ${plan} transactions` : "";
+  if (busy && spot === "say") return gauge();
   if (!chain || halt?.entry) return "";
   if (unfinished && !pool) return "Nothing was sealed yet, so this starts from the beginning.";
   if (unfinished) return unfinished === "drill" ? "If the drill went through, this reads its result. It never uses a second one." : "What already went through is not repeated.";
-  if (paid) return "The lender's free money fell once, by the total.";
-  if (!pool) return live ? "About 40 transactions on a test network. That can take several minutes: keep this page open." : "";
+  if (paid) return "Your own balance fell once, by the total.";
+  if (!pool) return live ? "About 4 minutes on a real test network. Keep this page open." : `You can change what they depend on <a href="#desk0">further down</a>.`;
   const fresh = suppliers.at(-1)!;
   if (fresh.state === "draft") return `What it depends on is <a href="#desk${fresh.seat}">at its desk</a>, if you want to change it first.`;
-  return resting() || `Picked: ${esc(suppliers[picked!.seat].name)}, slot ${picked!.slot + 1}. ${drillsLeft} of ${DRILLS} drills left, and they never refill.`;
+  return resting() || `Picked: ${esc(suppliers[picked!.seat].name)}, box ${picked!.slot + 1}. ${drillsLeft} of ${DRILLS} drills left, and they never refill.`;
+}
+
+
+/** The whole story in four steps, and where the visitor is in it. */
+const STEPS = ["Seal the lists", "Fail a dependency", "Add a supplier", "Pay the advances"];
+function steps() {
+  const six = suppliers.length > START.length, sixth = six && suppliers.at(-1)!.state === "assessed";
+  const done = [reports.length > 0, drills.length > 0, sixth, paid], at = paid ? -1 : six ? (sixth ? 3 : 2) : reports.length ? (drills.length ? 2 : 1) : 0;
+  return `<ol class="steps" aria-label="The four steps">${STEPS.map((s, i) => `<li class="${done[i] ? "done" : ""}"${i === at ? ` aria-current="step"` : ""}><span>${i + 1}</span>${s}</li>`).join("")}</ol>`;
 }
 
 const fate = (s: Supplier) => (s.hit ? "down" : s.hit === false ? "up" : "");
 const tall = (s: Supplier) => (s.advance === undefined ? 96 : s.advance === 0n ? 66 : 126);
 function column(s: Supplier) {
-  const word = s.state === "draft" ? "not sealed yet" : s.advance !== undefined ? (s.advance ? `${usd(s.paid ?? s.advance)} ${s.paid === undefined ? "offered" : "paid"}` : "advance refused") : s.state === "sealed" ? "sealed" : "sealed and checked";
-  return `<div class="col ${fate(s)} ${s.state}" data-key="col${s.seat}" style="--tall:${tall(s)}px">
+  const word = s.state === "draft" ? `wants ${usd(TICKET)}` : s.advance !== undefined ? (s.advance ? `${usd(s.paid ?? s.advance)} ${s.paid === undefined ? "offered" : "paid"}` : "advance refused") : s.state === "sealed" ? "sealed" : "sealed and checked";
+  return `<div class="col ${fate(s)} ${s.state}${busy && busy.includes(s.name) ? " now" : ""}" data-key="col${s.seat}" style="--tall:${tall(s)}px">
     <div class="works" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="plate"><h3>${esc(s.name)}</h3><p>${word}${s.hit ? `<b>collapsed</b>` : ""}</p></div>
     <div class="shaft">${[0, 1, 2, 3].map((i) => {
@@ -402,46 +422,56 @@ function heard() {
   const who = askers().find(([id]) => id === viewer)![1], got = readings.filter((x) => x.value !== "refused").length;
   return `${esc(who)} can read ${got || "none"} of these ${readings.length}.`;
 }
+/** What each call does, in plain words. The contract's own name for it stays in the tooltip. */
+const PLAIN: Record<string, string> = {
+  "deploy test token": "Creates test money", mint: "Gets test money", "mint USDCMock": "Gets test money", approve: "Allows the exchange", "wrap into cUSDCMock": "Encrypts its money",
+  "deploy Faultline": "Opens the pool", setOperator: "Lets the pool hold it", fund: "Pays into the pool", nominate: "Proposes a supplier", admit: "Admits a supplier", submit: "Seals its list",
+  openToVerifier: "Opens its list to the verifier", attest: "Records the check", assessNext: "Compares, still encrypted", report: "Asks for the totals", drill: "Fails a dependency",
+  consent: "Agrees to the newcomer", settle: "Sets every advance aside", claim: "Collects its advance",
+};
+const SCAN = "https://testnet.bscscan.com";
 const askers = (): [string, string][] => [["lender", "Lender"], ["verifier", "Verifier"], ...suppliers.map((s): [string, string] => [String(s.seat), s.name]), ["stranger", "A stranger"]];
 
 function page() {
   const n = suppliers.length, target = esc(suppliers[0].name), log = chain?.log ?? [];
   const r = reports.at(-1), before = reports.length > 1 ? reports[0] : undefined;
-  const cell = (label: string, now?: string, was?: string) => `<div><dt>${label}</dt><dd>${now ?? "not read yet"}${was && was !== now ? `<s>${was}</s>` : ""}</dd></div>`;
+  const cell = (label: string, now?: string, was?: string) => `<div><dt>${label}</dt><dd>${now ?? `<em>after step 1</em>`}${was && was !== now ? `<s>${was}</s>` : ""}</dd></div>`;
   return `
   <header>
     <h1>Faultline</h1>
-    <p class="tag">Your backup plan has the same point of failure as your original plan.</p>
+    <p class="tag">Finds the weak point your suppliers share, without opening their lists.</p>
     <p class="mode ${live === undefined ? "wait" : live ? "live" : "mock"}">${live ? "<b>Public demo on BSC testnet.</b> The encryption is real, but this demo's keys are public, so anyone can read what is sealed here. Do not enter real suppliers." : "<b>Mock mode.</b> Local chain. The contract logic is real; the encryption is simulated and the values are readable."}</p>
   </header>
   <main>
+    ${steps()}
     <section class="say" aria-label="The story so far"><p role="status" aria-atomic="true">${sentence()}</p><div class="do"><div class="acts">${actions()}</div><div class="fine">${fine()}</div></div></section>
     <div class="strip">
       <div class="hint" aria-hidden="true"><span>Swipe to see all ${n}</span><span class="map">${suppliers.map((s) => `<i class="${fate(s)} ${s.state}" style="--tall:${tall(s)}px"></i>`).join("")}</span></div>
       <div class="land"><section class="cut" aria-label="Suppliers and their sealed dependencies" style="--n:${n}"><div class="cols">${suppliers.map(column).join("")}</div>${fault()}</section></div>
     </div>
     <dl class="figures">
-      ${cell("Committed by the pool", r && usd(r.lent), before && usd(before.lent))}
-      ${cell("Peak behind one shared dependency", r && (r.peakCount ? usd(r.peakLoss) : "shared by fewer than 3"))}
-      ${cell("Limit set by the lender", usd(CAP))}
-      ${cell("Drills left, for good", `${drillsLeft} of ${DRILLS}`)}
+      ${cell("Promised to suppliers", r && usd(r.lent), before && usd(before.lent))}
+      ${cell("Most behind one hidden dependency", r && (r.peakCount ? usd(r.peakLoss) : "shared by fewer than 3"))}
+      ${cell("Your limit for one dependency", usd(CAP))}
+      ${cell("Drills left, they never refill", `${drillsLeft} of ${DRILLS}`)}
     </dl>
-    <p class="aside">This browser holds every demo key, so it can show each supplier's private outcome. The lender alone sees only the count, the loss and the totals.</p>
-    <section class="desks" style="--n:${n}"><h2>Each supplier's own desk</h2><p>Only the supplier and the verifier, who checks it against documents, can read a desk. Different spellings are brought to one form before sealing. Everyone submits four slots, so the lender cannot tell how many are real.</p>
+    <p class="aside">This demo plays everyone, so it can show each supplier's private result. A real lender sees only how many fall, the money behind them and the totals.</p>
+    <section class="desks" style="--n:${n}"><h2>Each supplier's own desk</h2><p>Only the supplier and the verifier can read a desk. Different spellings of the same factory, port or cloud become one name before sealing. Everyone seals four entries, so nobody can count the real ones.</p>
       ${live ? `<p class="warn"><strong>Do not enter real suppliers.</strong> This demo's keys are public. Anyone can decrypt what you seal here, now or years from now.</p>` : ""}
       <div class="row">${suppliers.map(desk).join("")}</div></section>
     <div class="pair">
-      <section class="read"><h2>Try to read it</h2><p>Pick anyone and ask for ${target}'s data. The contract's access list answers.</p>
+      <section class="read"><h2>Try to read it</h2><p>Pick anyone and ask for ${target}'s secrets. The contract decides who gets an answer.</p>
         <div class="ask"><select aria-label="Who is asking">${askers().map(([id, name]) => `<option value="${id}" ${id === viewer ? "selected" : ""}>${esc(name)}</option>`).join("")}</select>${button("tryReading", "Ask", "quiet", !!busy || !reports.length)}</div>
         <div class="heard" role="status" aria-atomic="true">${heard()}</div>
         ${readings ? `<table class="answers"><tbody>${readings.map((x) => `<tr class="${!x.value ? "" : x.value === "refused" ? "no" : "yes"}"><th scope="row">${esc(x.label)}</th><td><code>${short(x.handle)}</code></td><td>${esc(x.value ?? (busy ? "…" : "no answer"))}</td></tr>`).join("")}</tbody></table>` : ""}
       </section>
       <section class="ledger ${whole ? "whole" : ""}"><h2>What the chain shows</h2><p>${live ? "Encrypted handles, proofs and salted hashes: no name and no amount in plain sight. Who took part, in what order and when is public. And with this demo's public keys, anyone can decrypt the rest." : "On this mock the call data also carries the plain values. On BSC testnet it carries ciphertext and a proof."}</p>
-        <ol tabindex="0" aria-label="Transactions, newest first">${log.map((t) => `<li data-key="${t.hash}"><code>${short(t.hash)}</code><span>${esc(t.what)}</span><span>${esc(t.who)}</span><span>block ${t.block}</span></li>`).join("") || "<li>No transactions yet.</li>"}</ol>
+        <ol tabindex="0" aria-label="Transactions, newest first">${log.map((t) => `<li data-key="${t.hash}">${live ? `<a href="${SCAN}/tx/${t.hash}" target="_blank" rel="noopener"><code>${short(t.hash)}</code></a>` : `<code>${short(t.hash)}</code>`}<span title="${esc(t.what)}">${esc(PLAIN[t.what] ?? t.what)}</span><span>${esc(t.who)}</span><span>block ${t.block}</span></li>`).join("") || "<li>No transactions yet.</li>"}</ol>
         ${log.length > 6 ? button("fold", whole ? "Show the latest only" : `Show all ${log.length}`, "quiet fold") : ""}
       </section>
     </div>
-  </main>`;
+  </main>
+  <footer><p>Every supplier and amount here is made up.</p>${live && pool ? `<p><a href="${SCAN}/address/${chain!.address}" target="_blank" rel="noopener">See this pool on BscScan</a></p>` : ""}<p>Built on Zama's confidential contracts, for BNB Chain.</p></footer>`;
 }
 
 function render() {

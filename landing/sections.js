@@ -1,13 +1,13 @@
-// Kestrel's list behind the hero's glass, and the pool's limit worked out with the contract's own rule.
+// Harbor's list behind the hero's glass, and the pool's limit worked out with the contract's own rule.
 import { calm } from "./stage.js";
 
 const pane = document.getElementById("pane"), [bare, sealed] = pane.children, answer = document.getElementById("answer");
-const LIST = [["the factory", "gln:4012345000009"], ["the port", "port:nlrtm"], ["the cloud", "cloud:aws/eu-west-1"], ["unused", "a random number"]];
+const LIST = [["the factory", "gln:4012345000009"], ["the port", "port:nlrtm"], ["unused", "a random number"], ["unused", "a random number"]];
 const VIEWS = {
-  own: [0, "Kestrel can. It reads its own four lines, and nobody else's."],
+  own: [0, "Harbor can. It reads its own four lines, and nobody else's."],
   lender: [1, "Not the lender. A drill tells it how many fall and how much money is behind them."],
-  verifier: [0, "The verifier can. Kestrel opens the list for a check before anything is compared."],
-  public: [1, "Not the public. It sees that Kestrel submitted something, and when."],
+  verifier: [0, "The verifier can. Harbor opens the list for a check before anything is compared."],
+  public: [1, "Not the public. It sees that Harbor submitted something, and when."],
 };
 /** Ribbed, frosted glass over a finished drawing. Slow: draw it once and keep it. Sizes are in device pixels. */
 function frost(c, page, rib, r, fold = 0.42) {
@@ -29,7 +29,7 @@ function draw() {
   const p = page.getContext("2d"), small = w < 560 || h < 420, left = 28; p.scale(r, r);
   p.fillStyle = "#231e1b"; p.fillRect(0, 0, w, h);
   LIST.forEach(([name, id], i) => { const y = h * (0.2 + i * 0.212);
-    p.fillStyle = i < 3 ? "#ebe5db" : "#9c9187"; p.font = `500 ${small ? Math.min(34, h * 0.12) : Math.min(66, w * 0.09)}px "Instrument Sans", sans-serif`; p.fillText(name, left, y);
+    p.fillStyle = i < 2 ? "#ebe5db" : "#9c9187"; p.font = `500 ${small ? Math.min(34, h * 0.12) : Math.min(66, w * 0.09)}px "Instrument Sans", sans-serif`; p.fillText(name, left, y);
     p.fillStyle = "#9c9187"; p.font = `${small ? 14 : 16}px "Instrument Sans", sans-serif`; p.fillText(id, left + 2, y + (small ? 22 : 32)); });
   bare.getContext("2d").drawImage(page, 0, 0); frost(sealed.getContext("2d"), page, small ? 27 : 46, r);
 }
@@ -46,7 +46,7 @@ whenNear(pane, draw);
 
 // The three suppliers that share the part, in pool order. Same rule as Faultline.sol: a request above half
 // the limit counts as zero, and an offer that would push the part past the limit becomes zero.
-const SHARE = [["Kestrel", 34], ["Anwar", 22], ["Ibeji", 15]];
+const SHARE = [["Harbor", 34], ["Ilara", 22], ["Vantage", 15]];
 const cap = document.getElementById("cap"), load = document.getElementById("load"), carry = document.getElementById("carry");
 const bars = SHARE.map(([name, ask]) => { const el = document.createElement("div"), b = document.createElement("b"), n = document.createElement("span"); b.textContent = name; n.textContent = ask; el.style.width = `${ask}%`; el.append(b, n); load.append(el); return el; });
 const list = (names) => (names.length < 2 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);

@@ -6,7 +6,7 @@ One static page. No build step, no outside requests, nothing published.
 
 Then open http://127.0.0.1:4210. Add `?still` to see the version shown when WebGL2 is missing.
 
-- `main.js` holds the story, the words and `DEMO_URL`. The demo link stays hidden until that is filled in.
+- `main.js` holds the story, the words and `DEMO_URL`. `npm run site` puts this page and the demo in one folder and fills `DEMO_URL` in. Until then the demo links stay hidden.
 - `glass.glsl.js` is the picture. `stage.js` runs it, lowers the resolution on slow devices, and handles reduced motion.
 - `page.js` runs the navigation and section headlines. `sections.js` runs the parts below the hero.
 - The hero has three layouts: wide, narrow (a phone upright) and side by side (a phone on its side, or any very short window). The rules at the top of `main.js` and in `style.css` must stay the same.
