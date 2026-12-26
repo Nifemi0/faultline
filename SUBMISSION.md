@@ -1,6 +1,6 @@
 # Submission
 
-Nothing here has been submitted or posted. The first version of the contract was deployed on BSC testnet on 24 December 2026. It has known leaks, so **the present contract must be deployed before the demo is shown** (steps below).
+Nothing here has been submitted or posted. The present contract ran the whole story on BSC testnet on 26 December 2026, from the script and from the page: `0xf736e10ef2c0aaca11f76a6df9c9d5389f43a632`. Older pools have known leaks, so do not show them.
 
 ## Draft text
 
@@ -41,7 +41,7 @@ Check the button names against the page before recording.
 5. `DEMO_MNEMONIC="the phrase" npm run probe`. It asks Zama's network for three computed values. On 24 December none came back, because of a fault on Zama's side (status.zama.org). **Wait until they do; nothing below works before that.**
 6. `VERIFIER=0x... npm run deploy:bsc`. Use a different address from the deployer. This is the present contract, with three drills. The script prints the source-verification command, which needs an Etherscan API key. Put the new address in README.md and VERIFICATION.md in place of the old one.
 7. `node scripts/fund-demo.mjs web/public/deployment.json 0.002` gives the other accounts gas. On the local chain one full story takes 66.5M gas from the lender, 2.4M from each supplier and 0.9M from the verifier. At the network's minimum price that is about 0.007, 0.0003 and 0.0001 tBNB. Check this against real gas after the first run.
-8. `npm run live` runs the whole story without the page and prints each step; `scripts/live.ts` says what it needs. With `LOCAL=http://127.0.0.1:4245` it rehearses on a local chain; that has been done. **On BSC testnet the present contract has never run.** Allow a day for fixes. Likely trouble: decryption delay after each transaction, encryption time in the browser, lagging public nodes.
+8. `npm run live` runs the whole story without the page and prints each step; `scripts/live.ts` says what it needs. With `LOCAL=http://127.0.0.1:4245` it rehearses on a local chain; that has been done. It ran on BSC testnet on 26 December, and so did the page. One story costs about 0.004 tBNB, of which the lender pays 0.003. **The page takes about 9 minutes for the whole story, so cut the waiting out of the video.**
 9. `npm run demo` still serves the page locally, but it now uses BSC testnet. Run the full flow there too.
 10. `npm run build` and host `dist/` on a static host.
 

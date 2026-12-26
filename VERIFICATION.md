@@ -4,7 +4,7 @@ Checked 24 and 25 December 2026. "Search extract" means the page itself was unre
 
 ## The present contract, 25 December 2026
 
-A security review on 24 December found that the first version let a lender work out single advances and guess names. This section is about the contract that replaces it. It ran on a local mock chain only. **The pools on BSC testnet still hold the first version and must be deployed again** (see "First run on BSC testnet" below).
+A security review on 24 December found that the first version let a lender work out single advances and guess names. This section is about the contract that replaces it. It ran on a local mock chain first, and on BSC testnet on 26 December (last section). Pools made on BSC testnet before that day hold the first version.
 
 ### Tests run
 
@@ -162,7 +162,7 @@ These are about the contract that is now on BSC testnet, not the one in this rep
 
 ## First run on BSC testnet, 24 December 2026
 
-**Both pools below hold the first version of the contract, with the leaks listed at the top. Do not show them as Faultline's present state, and do not let anybody enter real names there. Deploy the present contract and put its address here.**
+**Both pools below hold the first version of the contract, with the leaks listed at the top. Do not show them as Faultline's present state, and do not let anybody enter real names there. The present contract's pool is in the last section.**
 
 | Step | Result |
 |---|---|
@@ -182,7 +182,7 @@ These are about the contract that is now on BSC testnet, not the one in this rep
 
 ## Full run on BSC testnet, 25 December 2026, with the old contract
 
-Zama's network started returning results again. `npm run probe` printed 17 + 25 = 42, and `npm run live` then finished the pool begun the day before, with every check passing. Transactions of this session are in `docs/testnet-run.json`.
+Zama's network started returning results again. `npm run probe` printed 17 + 25 = 42, and `npm run live` then finished the pool begun the day before, with every check passing. Transactions of this session are in `docs/testnet-run-old-contract.json`.
 
 | Step | Result read back from the contract |
 |---|---|
@@ -192,4 +192,19 @@ Zama's network started returning results again. `npm run probe` printed 17 + 25 
 | Payments, in test money | Harbor, Northgate, Ilara, Osei and Tidewater hold 100,000 each. Vantage, the third on the shared dependency, holds 0 |
 | Time and cost | 219 seconds, 30 transactions, 15.3M gas, about 0.0015 tBNB at the minimum fee. This leaves out the first five seals and comparisons, done the day before |
 
-Zama's status page still said "Degraded" at the time. Not done yet: the browser page on BSC testnet, and source verification on the explorer.
+Zama's status page still said "Degraded" at the time.
+
+## The present contract on BSC testnet, 26 December 2026
+
+Pool: `0xf736e10ef2c0aaca11f76a6df9c9d5389f43a632`. Its code on chain equals the compiled `Faultline.sol` of this repo, apart from the constructor's values.
+
+| Check | Result |
+|---|---|
+| `npm run live`, a new pool from start to finish | Every check passed the first time. 311 seconds, 61 transactions, 40.1M gas, 0.0040 tBNB at the minimum fee. All 61 are in `docs/testnet-run.json`, and all succeeded |
+| Drill with five suppliers, then with six | 3 of 5 fall, then 3 of 6 |
+| Lender, then another supplier, tries to read Harbor Metals' identifier | Refused by Zama's network |
+| Payments, in test money | Five suppliers hold 100,000 each. Vantage Optics holds 0 |
+| The built page in desktop Chromium, on a second new pool | The whole story, no errors. Sealing and checking five suppliers took 237 s, each drill 51 to 56 s, the newcomer 83 s, paying 95 s |
+| The built page at 390 px | Loads, fits, and shows the warning not to enter real suppliers. The story by touch was not run on testnet |
+
+Zama's status page said "All services are online". **Not done:** source verification on the explorer (needs an Etherscan API key), a real phone, Safari, and more than one visitor at a time. All visitors share the same demo accounts, so two at once could get in each other's way.
