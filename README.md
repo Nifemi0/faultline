@@ -6,6 +6,8 @@ A supplier-advance pool with one rule: **no single hidden dependency may carry m
 
 Built for the Zama track of the BNB Privacy Hackathon. **Status: the full story runs on BSC testnet with real encryption, from a script and from the browser page (26 Dec 2026, pool [`0xf736…a632`](https://testnet.bscscan.com/address/0xf736e10ef2c0aaca11f76a6df9c9d5389f43a632)).** Pools made before that day hold an old version of the contract, which let a lender work out single advances. What has and has not been seen on testnet is in VERIFICATION.md.
 
+**Live demo: https://faultline-pool.netlify.app** (BSC testnet, real encryption. Its wallet keys are public, so do not enter real suppliers.)
+
 ![Three of five suppliers collapse](docs/collapse.png)
 
 ## Run it

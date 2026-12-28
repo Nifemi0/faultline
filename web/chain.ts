@@ -80,6 +80,11 @@ export async function connect(d: Deployment) {
       try { return await ask(head ? { blockNumber: head } : {}); } catch (e: any) {
         const refused = e.walk?.((x: any) => x.name === "ContractFunctionRevertedError");
         if (n === 8 || (refused && !/header|not found|unknown block|missing trie/i.test(e.message))) throw e;
+        // A public RPC forgets old blocks within about a minute. After a longer pause, move on to the newest one.
+        if (/missing trie|pruned|historical state|state (is )?not available/i.test(e.message)) {
+          const now = await pub.getBlockNumber({ cacheTime: 0 }).catch(() => 0n);
+          if (now > head) { head = now; continue; }
+        }
         await pause(n);
       }
     }
@@ -95,8 +100,8 @@ export async function connect(d: Deployment) {
     const { nonce, raw } = await calmly(async () => {
       const seen = await pub.getTransactionCount({ address: who.address, blockTag: "pending" });
       const nonce = Math.max(seen, nonces.get(who.address) ?? 0);
-      const data = call.bytecode ? encodeDeployData(call) : encodeFunctionData(call);
-      const request = await wallet(who).prepareTransactionRequest({ to: call.address, data, nonce } as any);
+      const data = call.bytecode ? encodeDeployData(call) : call.abi ? encodeFunctionData(call) : undefined;
+      const request = await wallet(who).prepareTransactionRequest({ to: call.address, data, value: call.value, nonce } as any);
       return { nonce, raw: await wallet(who).signTransaction(request as any) };
     });
     const r = await sendOnce(raw, {
@@ -131,6 +136,19 @@ export async function connect(d: Deployment) {
     get address() { return address; },
     /** Carry on with a pool that is already deployed. */
     use(at: Hex) { address = at; },
+
+    /** Visitors share these accounts, and every visit uses up a little of their gas money. The lender tops up
+     *  the verifier and the suppliers when one has too little for a whole story. Returns how many it topped up,
+     *  or undefined if the lender itself has too little for `need` gas. */
+    async fuel(need: bigint, before: (count: number) => void = () => {}) {
+      if (isMock) return 0;
+      const price = await calmly(() => pub.getGasPrice()), has = (a: HDAccount) => calmly(() => pub.getBalance({ address: a.address }));
+      const short = (await Promise.all(accounts.slice(1, 8).map(async (a) => ((await has(a)) < 2_000_000n * price ? [a] : [])))).flat();
+      if ((await has(lender)) < (need + BigInt(short.length) * 4_100_000n) * price) return undefined;
+      if (short.length) before(short.length);
+      for (const a of short) await send(lender, "top up", { address: a.address, value: 4_000_000n * price });
+      return short.length;
+    },
 
     /** A fresh pool. Locally this also creates the test token and mints the lender's money. */
     async open() {

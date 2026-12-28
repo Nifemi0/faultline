@@ -183,8 +183,14 @@ function sound(list: Supplier[]) {
   return true;
 }
 
+/** Gas money for everyone, before anything else is sent. `need` is what the lender still has to spend, in gas. */
+async function fuel(need: bigint) {
+  const done = await chain!.fuel(need, (n) => { plan += n; step("Giving the suppliers gas money"); });
+  if (done === undefined) throw new Stop("This demo is out of test coins.", "It runs on free test BNB, and the shared demo wallet has too little left. Nothing new was sent. Please try again later.");
+}
+
 const sealFive = () => sound(suppliers) && run("sealFive", "Opening the pool", async () => {
-  if (!pool) { await chain!.open(); pool = true; drillsLeft = await chain!.read("drillsLeft"); }
+  if (!pool) { await fuel(33_000_000n); await chain!.open(); pool = true; drillsLeft = await chain!.read("drillsLeft"); }
   for (const s of suppliers) await admit(s);
   for (const s of suppliers) await seal(s);
   for (const s of suppliers) await prove(s);
@@ -250,6 +256,7 @@ const join = () => sound(suppliers.slice(-1)) && run("join", "Verifier admits th
 
 const payout = () => run("payout", "Setting every advance aside in one step", async () => {
   const c = chain!;
+  await fuel(2_000_000n); // another visitor may have used the suppliers' gas money meanwhile
   if (!(await c.read("settledAt"))) await c.write(c.lender, "settle");
   for (const s of suppliers) {
     if (s.paid !== undefined) continue;
@@ -427,7 +434,7 @@ const PLAIN: Record<string, string> = {
   "deploy test token": "Creates test money", mint: "Gets test money", "mint USDCMock": "Gets test money", approve: "Allows the exchange", "wrap into cUSDCMock": "Encrypts its money",
   "deploy Faultline": "Opens the pool", setOperator: "Lets the pool hold it", fund: "Pays into the pool", nominate: "Proposes a supplier", admit: "Admits a supplier", submit: "Seals its list",
   openToVerifier: "Opens its list to the verifier", attest: "Records the check", assessNext: "Compares, still encrypted", report: "Asks for the totals", drill: "Fails a dependency",
-  consent: "Agrees to the newcomer", settle: "Sets every advance aside", claim: "Collects its advance",
+  "top up": "Gives an account gas money", consent: "Agrees to the newcomer", settle: "Sets every advance aside", claim: "Collects its advance",
 };
 const SCAN = "https://testnet.bscscan.com";
 const askers = (): [string, string][] => [["lender", "Lender"], ["verifier", "Verifier"], ...suppliers.map((s): [string, string] => [String(s.seat), s.name]), ["stranger", "A stranger"]];
