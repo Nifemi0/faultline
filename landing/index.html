@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Faultline: find the shared weak point, sealed</title>
-<meta name="description" content="Suppliers name what they depend on, encrypted. Faultline finds where they share a weak point and limits how much money sits behind it.">
+<meta name="description" content="Faultline is for lenders who pay suppliers early. It shows how much money rides on a factory, port or cloud that several suppliers share, without opening anyone's list.">
 <meta name="theme-color" content="#171412">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23231e1b'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23dd6b55'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
@@ -12,37 +12,64 @@
 <noscript><style>#go, .act, .phone, .views, #pane, #carry, #cap { display: none !important; } .bar ul { display: flex !important; }</style></noscript>
 </head>
 <body id="top">
-<a class="skip" href="#how">Skip to the explanation</a>
+<a class="skip" href="#problem">Skip to the explanation</a>
 <nav class="bar" aria-label="Main">
   <a class="name" href="#top">Faultline</a>
   <button class="menu" type="button" aria-expanded="false" aria-controls="links">Menu</button>
   <ul id="links">
+    <li><a href="#problem">The problem</a></li>
     <li><a href="#how">How it works</a></li>
+    <li><a href="#for">Who it's for</a></li>
     <li><a href="#proof">What's proven</a></li>
-    <li class="phone"><a id="act-phone" href="#top" data-play>Fail the part</a></li>
+    <li class="phone"><a id="act-phone" href="#top" data-play>Break the factory</a></li>
   </ul>
-  <a class="act" id="act" href="#top" data-play>Fail the part</a>
+  <a class="act" id="act" href="#top" data-play>Break the factory</a>
 </nav>
 <main>
-  <section class="stage" aria-label="Fail the hidden part">
+  <section class="stage" aria-label="Break the shared factory">
     <canvas id="scene" aria-hidden="true"></canvas>
     <h1 id="line" aria-live="polite">Your backup plan has the same point of failure as your original plan.</h1>
+    <p class="lead">Faultline is for lenders who pay suppliers early. It shows how much money rides on a factory, port or cloud that several suppliers share, without opening anyone's list.</p>
     <ul class="suppliers" id="suppliers">
-      <li><b>Northgate</b><span>circuits</span><strong>18</strong></li>
-      <li data-hit><b>Harbor</b><span>metals</span><strong>34</strong></li>
-      <li data-hit><b>Ilara</b><span>components</span><strong>22</strong></li>
-      <li data-hit><b>Vantage</b><span>optics</span><strong>15</strong></li>
-      <li><b>Osei</b><span>packaging</span><strong>11</strong></li>
-      <li id="sixth" hidden><b>Tidewater</b><span>castings</span><strong>22</strong></li>
+      <li><b>Northgate</b><span>circuits</span><strong>$18k</strong></li>
+      <li data-hit><b>Harbor</b><span>metals</span><strong>$34k</strong></li>
+      <li data-hit><b>Ilara</b><span>components</span><strong>$22k</strong></li>
+      <li data-hit><b>Vantage</b><span>optics</span><strong>$15k</strong></li>
+      <li><b>Osei</b><span>packaging</span><strong>$11k</strong></li>
+      <li id="sixth" hidden><b>Tidewater</b><span>castings</span><strong>$22k</strong></li>
     </ul>
     <div class="controls">
-      <button id="go" type="button">Fail the hidden part</button>
-      <p id="fact">Made-up suppliers. Amounts in thousands.</p>
+      <button id="go" type="button">Break the factory they share</button>
+      <p id="fact">Made-up suppliers, and the money each one asks for.</p>
     </div>
     <noscript><p class="noscript">The moving picture needs JavaScript. The explanation below does not.</p></noscript>
   </section>
 
+  <section class="part" id="problem">
+    <h2><span>You lend to five suppliers.</span> <span>Three of them need the same factory.</span></h2>
+    <div class="sheet pair">
+      <figure><figcaption><h3>What you see</h3><p>Five separate companies. If one fails, you still have four.</p></figcaption><svg viewBox="0 0 400 232" aria-hidden="true"><text x="0" y="33">Northgate</text><path d="M96 28H262"/><circle cx="268" cy="28" r="5"/><text class="dim" x="286" y="33">won't say</text><text x="0" y="77">Harbor</text><path d="M96 72H262"/><circle cx="268" cy="72" r="5"/><text class="dim" x="286" y="77">won't say</text><text x="0" y="121">Ilara</text><path d="M96 116H262"/><circle cx="268" cy="116" r="5"/><text class="dim" x="286" y="121">won't say</text><text x="0" y="165">Vantage</text><path d="M96 160H262"/><circle cx="268" cy="160" r="5"/><text class="dim" x="286" y="165">won't say</text><text x="0" y="209">Osei</text><path d="M96 204H262"/><circle cx="268" cy="204" r="5"/><text class="dim" x="286" y="209">won't say</text></svg></figure>
+      <figure><figcaption><h3>What is really there</h3><p>If that factory stops, three of your five loans are in trouble on the same day.</p></figcaption><svg viewBox="0 0 400 232" aria-hidden="true"><text x="0" y="33">Northgate</text><path d="M96 28H262"/><circle cx="268" cy="28" r="5"/><text class="dim" x="286" y="33">elsewhere</text><text x="0" y="77">Harbor</text><path class="hot" d="M96 72C190 72 180 116 262 116"/><text x="0" y="121">Ilara</text><path class="hot" d="M96 116C190 116 180 116 262 116"/><text x="0" y="165">Vantage</text><path class="hot" d="M96 160C190 160 180 116 262 116"/><text x="0" y="209">Osei</text><path d="M96 204H262"/><circle cx="268" cy="204" r="5"/><text class="dim" x="286" y="209">elsewhere</text><circle class="hot" cx="268" cy="116" r="9"/><text class="hot" x="286" y="121">one factory</text></svg></figure>
+    </div>
+    <div class="why">
+      <p>So why not just ask them? Because a supplier's list is its trade secret. Whoever reads it can go straight to the factory, or tell a rival where to buy.</p>
+      <p>Suppliers stay quiet, and the lender finds out when the factory stops. Faultline lets them answer without showing the answer.</p>
+    </div>
+  </section>
+
   <section class="part" id="how">
+    <h2><span>How it works, in five steps.</span> <span>The lender never opens a list.</span></h2>
+    <ol class="steps">
+      <li><h3>Suppliers seal their lists</h3><p>Each one names what it can't work without: a factory, a port, a cloud service. The names are encrypted on its own computer before they are sent.</p></li>
+      <li><h3>A verifier checks them</h3><p>An independent checker compares each list with real documents, so a made-up entry gets caught. It never sees the amounts.</p></li>
+      <li><h3>The lists are compared while sealed</h3><p>The contract looks for matches without decrypting anything. If one more payment would put too much money behind one shared name, it offers that supplier zero.</p></li>
+      <li><h3>The lender runs a drill</h3><p>It picks a sealed entry and asks: what if this fails? It learns how many suppliers fall and how much money goes with them, but not the name. It gets three drills, and no more.</p></li>
+      <li><h3>The suppliers are paid</h3><p>The amounts are encrypted too. A supplier that was offered zero collects like the rest, so nobody watching can tell.</p></li>
+    </ol>
+    <p class="try" data-demo hidden><a class="act solid">Open the demo</a> <span>Play the whole story yourself, with real encryption. It takes about nine minutes.</span></p>
+  </section>
+
+  <section class="part" id="look">
     <h2><span>The list stays sealed.</span> <span>The risk doesn't.</span></h2>
     <div class="sheet">
       <div class="half">
@@ -53,12 +80,12 @@
           <button type="button" aria-pressed="false" data-view="verifier">Verifier</button>
           <button type="button" aria-pressed="false" data-view="public">Public</button>
         </div>
-        <p class="say" id="answer" aria-live="polite">Not the lender. A drill tells it how many fall and how much money is behind them.</p>
+        <p class="say" id="answer" aria-live="polite">Not the lender. It only learns how many suppliers would fall, and how much money with them.</p>
         <div class="pane" id="pane" data-sealed aria-hidden="true"><canvas></canvas><canvas></canvas></div>
       </div>
       <div class="half weigh">
-        <h3>How much can rest on one part?</h3>
-        <p class="say" id="outcome" aria-live="polite">With a limit of 70 thousand, Harbor and Ilara are paid 56. Vantage's 15 would pass the limit, so it is offered zero.</p>
+        <h3>How much can ride on one factory?</h3>
+        <p class="say" id="outcome" aria-live="polite">With a limit of $70,000, Harbor and Ilara get $56,000 together. Vantage's $15,000 would pass the limit, so it is offered zero.</p>
         <div class="carry" id="carry">
           <div class="load" id="load"></div>
           <div class="cut" id="cut"></div>
@@ -70,6 +97,15 @@
     </div>
   </section>
 
+  <section class="part" id="for">
+    <h2><span>Who it's for,</span> <span>and what each side gets.</span></h2>
+    <dl class="sides">
+      <div><dt>Lenders</dt><dd>You see how much of your money rides on one hidden name, and you set a limit that holds before anyone is paid.</dd></div>
+      <div><dt>Suppliers</dt><dd>You get paid early without showing the lender, or each other, who you buy from. Only you can read your own offer.</dd></div>
+      <div><dt>Verifiers</dt><dd>You check each list against documents and leave a record of what you checked. You never see who was offered how much.</dd></div>
+    </dl>
+  </section>
+
   <section class="part proof" id="proof">
     <div>
       <h2><span>It runs on a real test network.</span> <span>With real encryption.</span></h2>
@@ -79,7 +115,9 @@
       </dl>
     </div>
     <div>
-      <details><summary>How is the limit decided?</summary><p>Suppliers are checked in order. One that would break the limit is offered zero, and only that supplier can read its offer. Any request above half the limit counts as zero too.</p></details>
+      <details><summary>Why does this need a blockchain?</summary><p>To find the shared name, it doesn't. It matters once money moves: the limit is in the contract, so the lender can't quietly skip it, and suppliers can read the rules before they join.</p></details>
+      <details><summary>Is real money involved?</summary><p>No. The demo runs on a test network with test coins, and every supplier in it is made up. Nobody outside this project has reviewed the code yet.</p></details>
+      <details><summary>How is the limit applied?</summary><p>Suppliers are checked in order. One that would pass the limit is offered zero, and only that supplier can read its offer. Any request above half the limit counts as zero too.</p></details>
       <details><summary>Can the lender guess a name?</summary><p>There's no way to type in a name and test it, and a pool gets three drills at most. If only one or two suppliers fall, the lender reads zero.</p></details>
       <details><summary>What if a supplier leaves something out?</summary><p>Encryption can't catch a missing name. The verifier checks every list against documents before anything is compared. A name missing from both still gets through.</p></details>
       <details><summary>What if people team up?</summary><p>The verifier reads every list, so it has to be independent. Working with the lender, it could pass on everything. So could enough of Zama's key holders together.</p></details>

@@ -5,7 +5,7 @@ const pane = document.getElementById("pane"), [bare, sealed] = pane.children, an
 const LIST = [["the factory", "gln:4012345000009"], ["the port", "port:nlrtm"], ["unused", "a random number"], ["unused", "a random number"]];
 const VIEWS = {
   own: [0, "Harbor can. It reads its own four lines, and nobody else's."],
-  lender: [1, "Not the lender. A drill tells it how many fall and how much money is behind them."],
+  lender: [1, "Not the lender. It only learns how many suppliers would fall, and how much money with them."],
   verifier: [0, "The verifier can. Harbor opens the list for a check before anything is compared."],
   public: [1, "Not the public. It sees that Harbor submitted something, and when."],
 };
@@ -48,13 +48,13 @@ whenNear(pane, draw);
 // the limit counts as zero, and an offer that would push the part past the limit becomes zero.
 const SHARE = [["Harbor", 34], ["Ilara", 22], ["Vantage", 15]];
 const cap = document.getElementById("cap"), load = document.getElementById("load"), carry = document.getElementById("carry");
-const bars = SHARE.map(([name, ask]) => { const el = document.createElement("div"), b = document.createElement("b"), n = document.createElement("span"); b.textContent = name; n.textContent = ask; el.style.width = `${ask}%`; el.append(b, n); load.append(el); return el; });
+const bars = SHARE.map(([name, ask]) => { const el = document.createElement("div"), b = document.createElement("b"), n = document.createElement("span"); b.textContent = name; n.textContent = `$${ask}k`; el.style.width = `${ask}%`; el.append(b, n); load.append(el); return el; });
 const list = (names) => (names.length < 2 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 function weigh() {
   const limit = Number(cap.value); let carried = 0; const out = [];
   SHARE.forEach(([name, ask], i) => { const offer = ask > limit / 2 || carried + ask > limit ? 0 : ask; carried += offer; if (!offer) out.push(name); bars[i].classList.toggle("out", !offer); });
-  carry.style.setProperty("--limit", `${limit}%`); document.getElementById("cutlabel").textContent = `Limit ${limit}`; cap.setAttribute("aria-valuetext", `${limit} thousand`);
-  document.getElementById("outcome").textContent = out.length ? `${list(out)} ${out.length > 1 ? "are" : "is"} offered zero. ${carried} thousand sits behind the part.` : `All three are paid. ${carried} thousand sits behind the part.`;
+  carry.style.setProperty("--limit", `${limit}%`); document.getElementById("cutlabel").textContent = `Limit $${limit}k`; cap.setAttribute("aria-valuetext", `$${limit},000`);
+  document.getElementById("outcome").textContent = out.length ? `${list(out)} ${out.length > 1 ? "are" : "is"} offered zero. $${carried},000 rides on the factory.` : `All three are paid. $${carried},000 rides on the factory.`;
 }
 cap.addEventListener("input", weigh); weigh();
 

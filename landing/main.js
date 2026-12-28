@@ -52,7 +52,7 @@ const down = (on) => rows.forEach((li) => { const hit = on && li.hasAttribute("d
 
 // Counted from the rows on the page, never typed in.
 function tally() {
-  const shown = rows.filter((li) => !li.hidden); const sum = (list) => list.reduce((n, li) => n + Number(li.querySelector("strong").textContent), 0);
+  const shown = rows.filter((li) => !li.hidden); const sum = (list) => list.reduce((n, li) => n + Number(li.querySelector("strong").textContent.replace(/\D/g, "")), 0);
   const hit = shown.filter((li) => li.hasAttribute("data-hit"));
   return { all: shown.length, hit: hit.length, lost: sum(hit), total: sum(shown), share: Math.round((100 * sum(hit)) / sum(shown)) };
 }
@@ -61,24 +61,25 @@ let step = "whole";
 function fail() {
   const n = tally(); const again = step === "joined";
   stage.to("crack", 1, 900); stage.to("fail", 1, 1300, 350); stage.to("slip", 1, 1800, 650); down(true);
-  say(again ? `Still ${WORDS[n.hit].toLowerCase()}, but now of ${WORDS[n.all].toLowerCase()}.` : `${WORDS[n.hit]} of ${WORDS[n.all].toLowerCase()} go down.`, `${n.share}% of the money asked for sat behind one part.`);
-  $("fact").textContent = `${n.lost} of ${n.total} thousand. Made-up suppliers.`;
+  say(again ? `Still ${WORDS[n.hit].toLowerCase()}, but now of ${WORDS[n.all].toLowerCase()}.` : `${WORDS[n.hit]} of ${WORDS[n.all].toLowerCase()} go down.`, `${n.share}% of the money sat behind one factory.`);
+  $("fact").textContent = `$${n.lost},000 of $${n.total},000. No name is revealed.`;
   $("go").textContent = again ? "Start over" : "Add an independent supplier"; step = again ? "end" : "failed";
 }
 function heal() { stage.to("slip", 0, 1300); stage.to("fail", 0, 1200, 200); stage.to("crack", 0, 1100, 600); down(false); }
 function join() {
   heal(); $("sixth").hidden = false; stage.set({ sixth: 0 }); stage.to("sixth", 1, 2200, 500);
-  say("A sixth supplier joins.", "Its thread never touches the others.");
-  $("fact").textContent = "In the real pool, every member has to agree before anyone joins."; $("go").textContent = "Fail it again"; step = "joined";
+  say("A sixth supplier joins.", "It doesn't need that factory.");
+  $("fact").textContent = "In the real pool, every member has to agree before anyone joins."; $("go").textContent = "Break it again"; step = "joined";
 }
 function reset() {
   heal(); $("sixth").hidden = true; stage.set({ sixth: 0 });
   say("Your backup plan has the same point of failure", "as your original plan.");
-  $("fact").textContent = "Made-up suppliers. Amounts in thousands."; $("go").textContent = "Fail the hidden part"; step = "whole";
+  $("fact").textContent = "Made-up suppliers, and the money each one asks for."; $("go").textContent = "Break the factory they share"; step = "whole";
 }
 $("go").addEventListener("click", () => ({ whole: fail, failed: join, joined: fail, end: reset })[step]());
 if (DEMO_URL) {
   $("demo-row").hidden = false;
+  document.querySelectorAll("[data-demo]").forEach((el) => { el.hidden = false; el.querySelector("a").href = DEMO_URL; });
   for (const id of ["demo", "act", "act-phone"]) { $(id).href = DEMO_URL; $(id).textContent = "Open the demo"; $(id).removeAttribute("data-play"); }
 }
 say("Your backup plan has the same point of failure", "as your original plan.");

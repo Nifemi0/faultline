@@ -79,7 +79,8 @@ footer { margin-top: clamp(80px, 8vw, 124px); overflow: hidden; }
 .stage { min-height: 640px; padding: 72px var(--edge) 0; display: flex; flex-direction: column; justify-content: center; }
 .stage > :not(canvas) { position: relative; width: min(33vw, 450px); }
 .stage h1 { width: min(37vw, 600px); font-size: clamp(32px, min(3.7vw, 6.2vh), 56px); min-height: 4.24em; display: flex; flex-direction: column; justify-content: flex-end; }
-.suppliers { margin-top: clamp(22px, 4vh, 40px); padding: 0; list-style: none; }
+.lead { color: var(--soft); margin-top: clamp(12px, 2vh, 20px); line-height: 1.45; }
+.suppliers { margin-top: clamp(16px, 3vh, 32px); padding: 0; list-style: none; }
 .suppliers li { display: grid; grid-template-columns: 96px 1fr auto; gap: 12px; align-items: baseline; padding: clamp(4px, .9vh, 9px) 0; }
 .suppliers b { justify-self: start; font-size: 18px; font-weight: 500; letter-spacing: -.015em; background: linear-gradient(var(--shared), var(--shared)) 0 56% / 0 1px no-repeat; transition: color .8s, background-size .5s .35s; }
 .suppliers span { color: var(--quiet); font-size: 14.5px; }
@@ -120,6 +121,31 @@ h3 { font-size: 21px; font-weight: 500; letter-spacing: -.02em; line-height: 1.2
 #cap::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; margin-top: -12px; border-radius: 50%; background: var(--fill); box-shadow: 0 4px 14px #0007; }
 #cap::-moz-range-thumb { width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--fill); box-shadow: 0 4px 14px #0007; }
 
+/* The problem: two drawings of the same five companies */
+figure { margin: 0; padding: clamp(24px, 2.4vw, 36px); min-width: 0; }
+figure + figure { border-left: 1px solid var(--line); }
+figcaption p { color: var(--soft); max-width: 36ch; margin-top: 8px; min-height: 3.1em; }
+figure svg { display: block; width: 100%; max-width: 480px; margin-top: 22px; font: 500 15px var(--face); fill: var(--text); }
+figure path { fill: none; stroke: #ebe5db59; stroke-width: 1.5; }
+figure circle { fill: var(--quiet); }
+figure .dim { fill: var(--quiet); font-weight: 400; }
+figure path.hot { fill: none; stroke: var(--shared); stroke-width: 2; }
+figure circle.hot, figure text.hot { fill: #ef8570; }
+.why { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 40px; margin-top: clamp(26px, 2.6vw, 40px); color: var(--soft); font-size: 18px; line-height: 1.5; }
+.why p { max-width: 44ch; }
+
+/* The five steps, in the order they happen */
+.steps { list-style: none; padding: 0; margin-top: clamp(30px, 3.2vw, 48px); counter-reset: step; border-bottom: 1px solid var(--line); }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1.35fr); gap: 0 24px; padding: 24px 0; border-top: 1px solid var(--line); }
+.steps li::before { content: counter(step); color: #ef8570; font-size: 21px; font-weight: 500; line-height: 1.25; }
+.steps p { color: var(--soft); max-width: 58ch; }
+.try { display: flex; align-items: center; gap: 14px 20px; margin-top: 30px; color: var(--quiet); }
+.act.solid { flex: none; background: var(--fill); color: var(--on-fill); border-color: transparent; }
+.act.solid:hover { background: var(--fill-over); }
+.sides { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; margin-top: clamp(30px, 3.2vw, 48px); }
+.sides dt { font-size: 21px; font-weight: 500; letter-spacing: -.02em; }
+.sides dd { margin: 10px 0 0; color: var(--soft); max-width: 36ch; }
+
 /* What's proven: the answer on the left, the questions on the right */
 .proof { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: start; }
 .proof dl { margin-top: 26px; }
@@ -140,8 +166,8 @@ footer { --x: 50%; --y: 50%; --r: clamp(84px, 13vw, 210px); margin-left: calc(va
 @media (max-width: 900px), (max-aspect-ratio: 1/1) {
   .stage { height: auto; min-height: 0; padding: 100px var(--edge) 26px; }
   .stage > :not(canvas) { width: auto; }
-  .stage h1 { width: auto; font-size: clamp(25px, 8.2vw, 54px); min-height: 0; height: 4.24em; justify-content: flex-start; }
-  .stage .suppliers { width: 34vw; margin-top: 28px; }
+  .stage h1 { width: auto; font-size: clamp(25px, 8.2vw, 54px); min-height: 0; height: 3.18em; justify-content: flex-start; }
+  .stage .suppliers { width: 34vw; margin-top: 42px; }
   .suppliers li { grid-template-columns: 1fr auto; gap: 0 8px; padding: 0; height: clamp(43px, 6.2vh, 60px); align-content: start; }
   .suppliers b { font-size: 17px; }
   .controls { flex-wrap: wrap; margin-top: 30px; }
@@ -152,7 +178,7 @@ footer { --x: 50%; --y: 50%; --r: clamp(84px, 13vw, 210px); margin-left: calc(va
 /* A small phone: tighter, so the button stays on the screen when the sixth supplier joins. */
 @media (max-aspect-ratio: 1/1) and (max-height: 640px) {
   .stage { padding-top: 78px; }
-  .stage .suppliers, .controls { margin-top: 18px; }
+  .stage .suppliers { margin-top: 32px; } .controls { margin-top: 18px; }
   .suppliers li { height: 38px; line-height: 1.25; }
 }
 @media (max-aspect-ratio: 1/1) and (max-height: 500px) {
@@ -166,6 +192,7 @@ footer { --x: 50%; --y: 50%; --r: clamp(84px, 13vw, 210px); margin-left: calc(va
   .stage .suppliers { grid-area: 1 / 2 / 4 / 3; width: auto; margin: auto 0; }
   .suppliers li { height: min(50px, (100svh - 84px) / 6); line-height: 1.25; }
   .suppliers b { font-size: 16px; }
+  .stage .lead { display: none; } /* no room; the next section says it */
   .controls { grid-column: 1; margin-top: 10px; gap: 6px 14px; }
   .controls button { padding: 0 18px; white-space: nowrap; }
   #fact { font-size: 13.5px; line-height: 1.3; }
@@ -173,7 +200,12 @@ footer { --x: 50%; --y: 50%; --r: clamp(84px, 13vw, 210px); margin-left: calc(va
 }
 @media (max-height: 300px) { .stage { padding-top: 62px; } .suppliers span { display: none; } }
 @media (max-width: 900px) {
-  .sheet, .proof { grid-template-columns: 1fr; }
+  .sheet, .proof, .why, .sides { grid-template-columns: 1fr; }
+  figure { padding: 24px 20px; } figure + figure { border: 0; border-top: 1px solid var(--line); }
+  figcaption p { min-height: 0; }
+  .why { font-size: 17px; } .sides { gap: 26px; }
+  .steps li { grid-template-columns: 34px 1fr; gap: 6px 0; padding: 20px 0; } .steps p { grid-column: 2; }
+  .try { flex-direction: column; align-items: flex-start; }
   .sheet { border-radius: 24px; margin-left: calc(10px - var(--edge)); margin-right: calc(10px - var(--edge)); }
   .half { padding: 24px 20px; gap: 12px; }
   .half + .half { border: 0; border-top: 1px solid var(--line); }
