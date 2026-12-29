@@ -1,5 +1,6 @@
 import { calm, createStage, headline } from "./stage.js";
 import { FRAG } from "./glass.glsl.js";
+import { opening } from "./opening.js";
 
 const DEMO_URL = ""; // where the demo is. `npm run site` fills this in; the links stay hidden until then.
 
@@ -84,3 +85,6 @@ if (DEMO_URL) {
 }
 say("Your backup plan has the same point of failure", "as your original plan.");
 window.__stage = stage;
+
+// The coin lands on the factory they share.
+opening(() => { const c = $("scene"), at = c.getBoundingClientRect(), { uCore: [x, y], uGlass: [left, , right] } = read(stage.values, 0, c.clientWidth, c.clientHeight); return { x: at.left + x, y: at.top + y, room: right - left }; });

@@ -30,7 +30,10 @@ button[aria-disabled=true] { opacity: .5; cursor: default; background: var(--fil
 .skip:focus { top: 10px; }
 .bar { position: fixed; z-index: 5; inset: 0 0 auto; height: 72px; padding: 0 var(--edge); display: flex; align-items: center; gap: 32px; transition: background .4s; }
 .scrolled .bar, .menu-open .bar { background: var(--ground); }
-.name { display: flex; align-items: center; min-height: 44px; font-size: 20px; font-weight: 600; letter-spacing: -.03em; margin-right: auto; }
+.name { display: flex; align-items: center; gap: 9px; min-height: 44px; font-size: 20px; font-weight: 600; letter-spacing: -.03em; margin-right: auto; }
+.name svg { width: 32px; height: 32px; animation: arrive .3s .5s backwards; } @keyframes arrive { from { opacity: 0; } } /* a moment, so it is not seen before the opening begins */
+.opening .name svg { visibility: hidden; }
+.coin { position: fixed; z-index: 6; pointer-events: none; animation: arrive .15s; }
 .bar ul { display: flex; gap: 28px; list-style: none; padding: 0; }
 .bar li a { display: block; padding: 10px 0; font-size: 15px; color: var(--quiet); transition: color .3s; }
 .bar li a:hover, .bar li a[aria-current] { color: var(--text); }

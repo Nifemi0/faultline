@@ -32,6 +32,7 @@ function same(old: Node, next: Node) {
     if (old.data !== (next as CharacterData).data) old.data = (next as CharacterData).data;
     return;
   }
+  if (old instanceof HTMLCanvasElement) return; // whoever draws on it also sets its size
   const a = old as Element, b = next as Element;
   for (const { name, value } of b.attributes) {
     // What someone is typing lives in the property. Writing it back would break off a word in the making.

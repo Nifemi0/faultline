@@ -1,7 +1,9 @@
 import "@fontsource/spline-sans-mono/400.css";
 import "./style.css";
+import mark from "../landing/mark.svg?raw";
 import type { Hex } from "viem";
 import { canonicalize, evidenceHash, newSalt, rosterHashOf, slotsFor, toId } from "../lib/ids.js";
+import { coin } from "./coin";
 import { patch, patchSelf } from "./patch";
 import { NEWCOMER, START } from "./story";
 import { CAP, DRILLS, TICKET, connect, type Chain, type Deployment } from "./chain";
@@ -37,6 +39,7 @@ function reset() {
   pool = paid = false; viewer = "lender"; unfinished = ""; halt = undefined;
 }
 
+let doing = ""; // the run going on, by name
 let busy = "", spot: "say" | "ask" | "door" = "say"; // what is going on, and next to which control it is shown
 let plan = 0, sentBefore = 0; // transactions this run needs, and how many there were before it
 let begun = 0, usual = 0; // when this run started, and how many seconds it usually takes on the test network
@@ -46,7 +49,7 @@ let whole = false; // the ledger on a phone: everything, or only the latest
 async function run(name: string, label: string, job: () => Promise<void>, { where = "say" as typeof spot, needs = 0, seconds = 0 } = {}) {
   if (busy) return;
   const again = !!unfinished && !!chain && where === "say";
-  busy = label; spot = where; halt = undefined;
+  busy = label; doing = name; spot = where; halt = undefined;
   plan = again ? 0 : needs; sentBefore = chain?.log.length ?? 0;
   begun = Date.now(); usual = again ? 0 : seconds;
   render();
@@ -325,7 +328,7 @@ function sentence() {
   if (n > START.length) return `<strong>${esc(fresh.name)} was offered ${usd(fresh.advance)}.</strong> ${last ? "Run the same failure again and compare." : "Now pick a sealed box and fail it."}`;
   const refused = suppliers.filter((s) => s.advance === 0n);
   return refused.length
-    ? `<strong>The pool refused ${refused.map((s) => esc(s.name)).join(" and ")}.</strong> Paying would put more than ${usd(CAP)} behind one hidden dependency. Pick a sealed box and pretend it breaks.`
+    ? `<strong>The pool refused ${refused.map((s) => esc(s.name)).join(" and ")}.</strong> Paying would put over ${usd(CAP)} behind one hidden dependency. Pick a sealed box and pretend it breaks.`
     : `<strong>Every advance fits under the ${usd(CAP)} limit.</strong> Pick a sealed box and pretend it breaks.`;
 }
 /** Per cent of the money committed at the time that stood behind the drilled dependency. */
@@ -445,13 +448,13 @@ function page() {
   const cell = (label: string, now?: string, was?: string) => `<div><dt>${label}</dt><dd>${now ?? `<em>after step 1</em>`}${was && was !== now ? `<s>${was}</s>` : ""}</dd></div>`;
   return `
   <header>
-    <h1>Faultline</h1>
+    <h1>${mark}Faultline</h1>
     <p class="tag">Finds the weak point your suppliers share, without opening their lists.</p>
     <p class="mode ${live === undefined ? "wait" : live ? "live" : "mock"}">${live ? "<b>Public demo on BSC testnet.</b> The encryption is real, but this demo's keys are public, so anyone can read what is sealed here. Do not enter real suppliers." : "<b>Mock mode.</b> Local chain. The contract logic is real; the encryption is simulated and the values are readable."}</p>
   </header>
   <main>
     ${steps()}
-    <section class="say" aria-label="The story so far"><p role="status" aria-atomic="true">${sentence()}</p><div class="do"><div class="acts">${actions()}</div><div class="fine">${fine()}</div></div></section>
+    <section class="say" aria-label="The story so far"><canvas class="coin" aria-hidden="true"></canvas><p role="status" aria-atomic="true">${sentence()}</p><div class="do"><div class="acts">${actions()}</div><div class="fine">${fine()}</div></div></section>
     <div class="strip">
       <div class="hint" aria-hidden="true"><span>Swipe to see all ${n}</span><span class="map">${suppliers.map((s) => `<i class="${fate(s)} ${s.state}" style="--tall:${tall(s)}px"></i>`).join("")}</span></div>
       <div class="land"><section class="cut" aria-label="Suppliers and their sealed dependencies" style="--n:${n}"><div class="cols">${suppliers.map(column).join("")}</div>${fault()}</section></div>
@@ -469,7 +472,7 @@ function page() {
     <div class="pair">
       <section class="read"><h2>Try to read it</h2><p>Pick anyone and ask for ${target}'s secrets. The contract decides who gets an answer.</p>
         <div class="ask"><select aria-label="Who is asking">${askers().map(([id, name]) => `<option value="${id}" ${id === viewer ? "selected" : ""}>${esc(name)}</option>`).join("")}</select>${button("tryReading", "Ask", "quiet", !!busy || !reports.length)}</div>
-        <div class="heard" role="status" aria-atomic="true">${heard()}</div>
+        <div class="hear ${busy && spot === "ask" ? "asking" : ""}"><canvas aria-hidden="true"></canvas><div class="heard" role="status" aria-atomic="true">${heard()}</div></div>
         ${readings ? `<table class="answers"><tbody>${readings.map((x) => `<tr class="${!x.value ? "" : x.value === "refused" ? "no" : "yes"}"><th scope="row">${esc(x.label)}</th><td><code>${short(x.handle)}</code></td><td>${esc(x.value ?? (busy ? "…" : "no answer"))}</td></tr>`).join("")}</tbody></table>` : ""}
       </section>
       <section class="ledger ${whole ? "whole" : ""}"><h2>What the chain shows</h2><p>${live ? "Encrypted handles, proofs and salted hashes: no name and no amount in plain sight. Who took part, in what order and when is public. And with this demo's public keys, anyone can decrypt the rest." : "On this mock the call data also carries the plain values. On BSC testnet it carries ciphertext and a proof."}</p>
@@ -481,9 +484,23 @@ function page() {
   <footer><p>Every supplier and amount here is made up.</p>${live && pool ? `<p><a href="${SCAN}/address/${chain!.address}" target="_blank" rel="noopener">See this pool on BscScan</a></p>` : ""}<p>Built on Zama's confidential contracts, for BNB Chain.</p></footer>`;
 }
 
+/** What the coin in the story shows. It follows what really happened, never a timer: the crack closes one step
+ *  for each supplier whose list is on the chain, and breaks open when a drill makes suppliers collapse. */
+function mood() {
+  const n = suppliers.length, last = drills.at(-1);
+  if (busy) return doing === "sealFive" ? `sealed${suppliers.filter((s) => s.state !== "draft").length}` : "loading";
+  if (unfinished || !pool || suppliers.at(-1)!.state === "draft") return "open";
+  if (paid) return "whole";
+  if (last?.members === n) return last.collapsed ? `broken${cracks}` : "whole";
+  return n > START.length || suppliers.every((s) => s.advance) ? "whole" : "open"; // open: the pool refused someone, so there is a fault
+}
+let story: ReturnType<typeof coin>, asking: ReturnType<typeof coin>;
+
 function render() {
   const held = document.activeElement;
   patch($("#app"), page());
+  story ??= coin($(".say canvas") as HTMLCanvasElement, 1.7); asking ??= coin($(".hear canvas") as HTMLCanvasElement, 1.3);
+  if (spot === "ask") asking(busy ? "loading" : "open"); else story(mood());
   // A button that did its job can be gone. Keep the keyboard at the main action instead of the top of the page.
   if (held && !held.isConnected) $(".acts button")?.focus({ preventScroll: true });
   document.body.toggleAttribute("data-busy", !!busy);

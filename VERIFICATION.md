@@ -219,3 +219,9 @@ https://faultline-pool.netlify.app serves the landing page and the demo, on BSC 
 - After the fixes, the pool that had stopped (`0x1BcF7242b78De4BF72979ee8Ca32AbC26e11E0d0`) was settled and paid with the same code after a pause of two minutes: five suppliers got $100,000, Vantage Optics got $0.
 - **29 December: the whole story, payout included, was clicked through on the published page in one uncut recording**, with no errors. Sealing and checking took 200.5 s, the drill 45.8 s, the sixth supplier 71.8 s and the payout 95.5 s. The page showed $500,000 paid out and nothing for Vantage Optics.
 - A story costs the lender about 0.0031 tBNB, plus top-ups. The recorded one used 0.0052 in all.
+
+## The logo (29 December)
+
+- `landing/faultline-logo.js` draws the coin. `node scripts/logo.mjs` writes the still versions from the same drawing. The landing page plays the opening once; in the app the coin follows what really happened (`mood()` in `web/main.ts`): the crack closes one step per sealed list, opens when a drill makes suppliers collapse, and closes when the sixth supplier joins. The browser test checks that order.
+- Real encryption keeps the page busy for about ten seconds per supplier on our test machine, so the coin is drawn in a worker. Filmed in a real Chrome window with the page frozen for four seconds: it changed in 66 of 66 pictures. Without a worker, or if its file does not load, the page draws it.
+- Checked in Chromium at eight sizes from 320 to 1920 pixels wide, and with reduced motion, where the coin stands still. Not checked: Safari, Firefox, real phones, and the coin during a paid run on the test network.

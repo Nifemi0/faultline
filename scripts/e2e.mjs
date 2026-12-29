@@ -65,7 +65,9 @@ async function visit(options, at = { chainId: 31337, rpc: RPC }) {
   v.left = () => page.locator(".figures dd").last().innerText();
   v.shot = async (name, full = false) => { if (dir) { await page.waitForTimeout(900); await page.screenshot({ path: `${dir}/${++shots}-${name}.png`, fullPage: full }); } };
   v.ask = async (who) => { await page.selectOption("select", { label: who }); await v.act("tryReading"); return page.locator("tr.yes").count(); };
-  v.start = async () => { await page.goto(URL_); await page.waitForSelector('[data-do="sealFive"]:not([aria-disabled])', { timeout: 60000 }); };
+  v.start = async () => { await page.goto(URL_); await page.waitForSelector('[data-do="sealFive"]:not([aria-disabled])', { timeout: 60000 });
+    await page.evaluate(() => { const c = document.querySelector(".say canvas"); window.shown = []; new MutationObserver(() => window.shown.push(c.dataset.shows)).observe(c, { attributes: true, attributeFilter: ["data-shows"] }); }); };
+  v.coin = () => page.evaluate(() => window.shown.splice(0)); // what the coin has shown since we last looked
   v.fits = async (when) => assert.deepEqual(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll(".figures dd, .answers td, .acts button")].filter((e) => e.scrollWidth > e.clientWidth).map((e) => `${e.tagName} ${e.innerText.slice(0, 30)}`)), [], `nothing sticks out sideways ${when}`);
   v.done = async () => { assert.deepEqual(v.problems, []); await context.close(); };
   return v;
@@ -81,6 +83,7 @@ console.log("The story, on a desktop");
   await v.shot("start", true);
   assert.match(await v.act("sealFive"), /refused Vantage Optics/);
   assert.deepEqual(v.names(), ["fund", ...SEAL], "every supplier is checked before anyone is compared");
+  assert.deepEqual(await v.coin(), ["sealed0", "sealed1", "sealed2", "sealed3", "sealed4", "sealed5", "open"], "the crack closes one step per sealed list");
   await v.shot("checked");
 
   // The verifier's hash is salted, and each salt is at its own supplier's desk and nowhere else.
@@ -99,6 +102,7 @@ console.log("The story, on a desktop");
 
   assert.match(await v.act("drill"), /3 of 5 collapse.*\$200,000 of the \$400,000 committed \(50%\)/);
   assert.deepEqual(await v.down(), ["Harbor Metals", "Ilara Components", "Vantage Optics"]);
+  assert.deepEqual(await v.coin(), ["loading", "broken1"], "the coin breaks when the drill does");
   await v.shot("collapse", true);
   assert.equal(await v.left(), "2 of 3");
   await page.click('[data-do="drill"]', { force: true }); await page.waitForTimeout(200); // the same slot again would only use up a drill
