@@ -217,5 +217,5 @@ https://faultline-pool.netlify.app serves the landing page and the demo, on BSC 
   1. The suppliers' accounts ran out of gas money after a few visits. The lender's account now tops them up before a story starts and before the payout. If the lender's account is short, the page says so and sends nothing.
   2. The page read the chain at the block of its own last transaction. The public RPC forgets old blocks within about a minute, so a visitor who paused got stuck. The page now moves on to the newest block.
 - After the fixes, the pool that had stopped (`0x1BcF7242b78De4BF72979ee8Ca32AbC26e11E0d0`) was settled and paid with the same code after a pause of two minutes: five suppliers got $100,000, Vantage Optics got $0.
-- Seen on the live page itself: every step up to the payout. **The payout has not yet been seen on the published page after the second fix**, only through its code in a script. That needs more test BNB.
-- A story costs the lender about 0.0031 tBNB, plus top-ups.
+- **29 December: the whole story, payout included, was clicked through on the published page in one uncut recording**, with no errors. Sealing and checking took 200.5 s, the drill 45.8 s, the sixth supplier 71.8 s and the payout 95.5 s. The page showed $500,000 paid out and nothing for Vantage Optics.
+- A story costs the lender about 0.0031 tBNB, plus top-ups. The recorded one used 0.0052 in all.
