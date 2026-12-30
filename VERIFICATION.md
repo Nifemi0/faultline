@@ -1,6 +1,6 @@
 # Verification
 
-Checked 24 and 25 December 2026. "Search extract" means the page itself was unreachable from here and I read quoted extracts in search results. Those are weaker than reading the page.
+What was tested, how, and what was not. Checked between 24 and 30 December 2026. "Search extract" means that the page itself could not be opened and only quoted extracts in search results were read. Those are weaker than reading the page.
 
 ## The present contract, 25 December 2026
 
@@ -17,7 +17,7 @@ A security review on 24 December found that the first version let a lender work 
 - `npm run preflight:bsc`, 25 December: every check passed. It now asks the relayer for its public key the way the SDK does; before, a "not found" answer counted as healthy.
 - **Faults put in on purpose:** 105 small faults, one at a time: 85 in the contract, 20 in the identifier and sending code. At first 101 made a test fail. The other four were two extra read grants, a deadline that did not start again after a deposit, and a transaction that failed on chain and counted as done. Tests were added, and now all 105 are caught.
 - `npm run e2e`: passed in Chromium, on this contract with the new page. It covers the story on a desktop and by touch on a small phone, changed inputs that give another result, a broken connection, and a member list that does not match the one shown.
-- **Not run:** this contract on BSC testnet, with real encryption or real gas.
+- Real encryption and real gas on BSC testnet: see [26 December](#the-present-contract-on-bsc-testnet-26-december-2026) and [the public demo](#the-public-demo-28-december-2026).
 
 ### What each call costs
 
@@ -75,20 +75,6 @@ Found while fixing, and closed too:
 
 `npm audit --omit=dev` finds nothing. With the development tools it reports 13 high, down from 15. All 13 have one cause: `zod` 3 inside Hardhat 3.25.0, which is the newest Hardhat. The advisory is about running out of memory while checking oversized input, and the only input here is our own config file. Forcing `zod` 4.6.7 empties the list, but then Hardhat crashes on a mistake in the config instead of explaining it, so it is not forced. Neither `zod` nor `tmp` is in the page's bundle.
 
-## Hackathon
-
-The BNB hackathon page was read directly on 24 Dec, after access was approved: https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon
-
-| Claim | Result |
-|---|---|
-| Closes Fri 15 Jan 2027, 23:59 UTC | **Confirmed.** Zama track: "January 15, 2027 at 23:59 UTC" |
-| A Zama track exists | **Confirmed.** "Confidential Onchain Finance" |
-| Needs encrypted computation, BSC testnet, live demo | **Confirmed.** It must also be a **finance** app, with confidentiality essential to the use case |
-| Submission items | **Confirmed.** Codebase, app website, X post, video pitch. The Zama track asks for a **three-minute video** and an **X thread or article**, plus contract and frontend code and clear documentation |
-| Judging for this track | **Confirmed.** Use case, confidentiality design, functionality on BSC testnet, user experience, mainnet readiness. The 30/25/20/15/10 weights belong to the Four.meme track, not this one |
-| Prize | **Confirmed.** 10,000 cUSDT, up to five winners, proposed split 3,500 / 2,500 / 2,000 / 1,000 / 1,000 |
-| Eligibility, team size, identity checks | **Not stated** on that page. Ask developer@zama.org or check the registration form |
-
 ## Does Zama work on BSC testnet (chain 97)?
 
 **Yes.** The contracts are live. Read-only check on 24 Dec: chain ID 97, code present at every Zama address below and at cUSDCMock.
@@ -100,7 +86,6 @@ The BNB hackathon page was read directly on 24 Dec, after access was approved: h
 | `@fhevm/sdk` 0.14.10 (`next`) ships a `bscTestnet` chain. `@zama-fhe/sdk` 3.10.0 does too | yes |
 | `@zama-fhe/relayer-sdk` 0.4.5, the older SDK, does not | yes |
 | Official test token cUSDCMock on chain 97: `0xbD875FBC6048461f703691793049Da082CeF9e78` | yes, [zama-ai/protocol-registry](https://raw.githubusercontent.com/zama-ai/protocol-registry/main/tokenlist/bsc_testnet.tokenlist.json) |
-| Other entrants report full encrypted runs on chain 97 | their READMEs, e.g. [blind-mandate](https://github.com/watarus/blind-mandate), [lattice](https://github.com/kaizen-builds/lattice) |
 
 Chain 97 addresses, identical in the Solidity package and both SDKs where each lists them: ACL `0x9Adac873Ae2f737AF011f0778305Cff0B220ac36`, executor `0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08`, KMS verifier `0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB`, input verifier `0xDd378841F0125656b97818d9d371e1027Df4c424`, relayer `https://relayer.testnet.zama.org`.
 
@@ -129,7 +114,7 @@ All pairs in one transaction, 64-bit hashed identifiers:
 
 ## History: tests of the first version, 24 December 2026
 
-These are about the contract that is now on BSC testnet, not the one in this repository. The security review later showed that they missed the leaks above.
+These are about the first version of the contract, not the one in this repository. The security review later showed that they missed the leaks above.
 
 - `CASES=100 npm test`: 20 of 20 passed. Every decrypted advance, report and drill matched the plaintext model on 100 random pools of 5 to 8 suppliers. 92 had a dependency behind three or more; the covenant refused 40 advances.
 - `npm run e2e`: passed in Chromium. Covers three of five collapsing, an added supplier, the rerun, payout, reads refused to the lender and a stranger, and changed inputs giving a different result. No requests left the machine.
@@ -144,21 +129,6 @@ These are about the contract that is now on BSC testnet, not the one in this rep
 | Drill, 5 members | 6.18M | 31% | 2.23M | 6.3M |
 | Drill, 8 members | 9.80M | 49% | 3.38M | 8.8M |
 | Pay out | 0.72M | 4% | 0.37M | 0.8M |
-
-## Leads passed on from another chat
-
-| Lead | Result |
-|---|---|
-| No FHE or on-chain rival | **Nothing contradicts it.** One search for this found none. That is not proof |
-| None of about 150 entries does this | **Could not verify.** I saw about 20 entries in search results: payroll, auctions, vaults, payments, vesting, giving. None does this |
-| Closest work is academic, 2018 and 2025 MPC papers | **Partly.** Found a [2025 paper](https://logicalhacking.com/publications/brucker.ea-confidential-supply-chains-2025/brucker.ea-confidential-supply-chains-2025.pdf) on supply-chain MPC and a [TU Delft thesis](https://repository.tudelft.nl/record/uuid:da8ea3ff-fbf8-465e-ada7-0852f1377d18). Neither extract is about shared-supplier detection. The 2018 paper was not found |
-| Interos, Everstream, Altana, BitSight infer from outside data; Altana sells a private version | **Partly.** Extracts support Interos mapping sub-tiers with AI and Altana describing a federated design where data stays with each customer. Everstream and BitSight not confirmed |
-| EU DORA makes banks assess concentration risk, including subcontractors | **Held up**, from extracts of [Article 29](https://www.springlex.eu/en/packages/dora/dora-regulation/article-29/). Read EUR-Lex before quoting. Good evidence of demand, but banks are the least likely to use a public chain, so it is not the main framing |
-| Suppliers can omit | **True, unsolved.** See README |
-| A buyer can add fake suppliers | **True.** Now limited and tested. Collusion with the verifier remains open |
-| Big firms unlikely on a public chain | **Agreed**, and stated in README |
-| 2 suppliers x 8 dependencies = 9.2M of 20M; 10 pairwise transactions | **Reproduced exactly: 9,192,000.** Ten transactions follows for 8 dependencies at one pair each. The design here needs 9 for five suppliers with 4 |
-| The version tested had no BSC setup | **Held up.** 0.13.4 has none; 0.14.9 has it |
 
 ## First run on BSC testnet, 24 December 2026
 
@@ -176,7 +146,6 @@ These are about the contract that is now on BSC testnet, not the one in this rep
 | Control without Faultline: wrap 5 test dollars in Zama's own token, read the balance | Also "queued", so this contract's logic is not the cause |
 | Public RPC | Some machines lag and give old answers. `web/chain.ts` now reads at the block of its own last transaction and retries |
 | Probe (`npm run probe`), 20:30 UTC: a separate contract that adds 17 and 25 and stores the constant 7 | Transaction succeeded; none of the answers came back, not even the constant. So the network was not finishing any computation for us, whatever the contract |
-| Has it worked for others? | Yes: another entry, cyberhooman/quietdesk, publishes decrypted results from this network dated 16 December 2026 |
 | Cause | **Confirmed by Zama.** status.zama.org, 24 December 2026, 19:20 UTC: "Decryption of recently created values on BNB testnet is currently delayed and may time out. We have identified the cause, a fix is being rolled out" |
 | 25 December, 05:38 UTC | The same notice was still the newest entry in Zama's status feed. No "resolved" yet. Results came back later that morning, see below |
 
@@ -225,3 +194,11 @@ https://faultline-pool.netlify.app serves the landing page and the demo, on BSC 
 - `landing/faultline-logo.js` draws the coin. `node scripts/logo.mjs` writes the still versions from the same drawing. The landing page plays the opening once; in the app the coin follows what really happened (`mood()` in `web/main.ts`): the crack closes one step per sealed list, opens when a drill makes suppliers collapse, and closes when the sixth supplier joins. The browser test checks that order.
 - Real encryption keeps the page busy for about ten seconds per supplier on our test machine, so the coin is drawn in a worker. Filmed in a real Chrome window with the page frozen for four seconds: it changed in 66 of 66 pictures. Without a worker, or if its file does not load, the page draws it.
 - Checked in Chromium at eight sizes from 320 to 1920 pixels wide, and with reduced motion, where the coin stands still. Not checked: Safari, Firefox, real phones, and the coin during a paid run on the test network.
+
+## The pages (30 December)
+
+Both pages were checked in Chromium on a local chain, with an accessibility scan (axe-core 4) at each stop: the landing page at nine sizes from 320 to 1920 pixels wide, the demo at six from 320 to 1440 through the whole story.
+
+- Fixed: hidden headings that a screen reader could not find; sealed boxes whose spoken name left out the code they show; a strip of suppliers that the keyboard could not scroll on a phone before the first list is sealed; a note squeezed into a narrow column on tablets; example entries cut off when six suppliers share a row; no preview when a link is shared.
+- Left as it is: on a phone held sideways, the longest example entry is wider than its field. It scrolls inside the field.
+- Not checked: a real phone, Safari, Firefox.

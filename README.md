@@ -4,9 +4,9 @@
 
 A supplier-advance pool with one rule: **no single hidden dependency may carry more than a set amount of the pool's money.** Suppliers submit what they depend on in encrypted form, and a verifier checks it against documents. The contract finds shared dependencies on ciphertext, offers or refuses each advance, and lets the lender run at most three "fail this dependency" drills. Money moves in a confidential token (ERC-7984).
 
-Built for the Zama track of the BNB Privacy Hackathon. **Status: the full story runs on BSC testnet with real encryption, from a script and from the browser page (26 Dec 2026, pool [`0xf736…a632`](https://testnet.bscscan.com/address/0xf736e10ef2c0aaca11f76a6df9c9d5389f43a632)).** Pools made before that day hold an old version of the contract, which let a lender work out single advances. What has and has not been seen on testnet is in VERIFICATION.md.
+Built for the Zama track of the BNB Privacy Hackathon. **Status: the full story runs on BSC testnet with real encryption, from a script (26 December 2026, pool [`0xf736…a632`](https://testnet.bscscan.com/address/0xf736e10ef2c0aaca11f76a6df9c9d5389f43a632)) and on the published page (29 December).** Pools made before 26 December hold an old version of the contract, which let a lender work out single advances. What has and has not been seen on testnet is in [VERIFICATION.md](VERIFICATION.md).
 
-**Live demo: https://faultline-pool.netlify.app** (BSC testnet, real encryption. Its wallet keys are public, so do not enter real suppliers.)
+**Live demo: https://faultline-pool.netlify.app.** BSC testnet, no wallet needed, about nine minutes for the whole story. The encryption is real, but the demo hides nothing from its visitors: it plays every role with one shared set of public keys, so anyone can decrypt what is typed there, also later. Do not enter real suppliers. A real pool is private only when each party holds its own key. [Who can read what](#who-can-read-what) says what that covers.
 
 ![Three of five suppliers collapse](docs/collapse.png)
 
@@ -50,8 +50,12 @@ Nothing in the page is scripted. Edit the inputs and the result changes; `npm ru
 | `lib/reference.js` | Plaintext model the tests compare against |
 | `lib/odds.js`, `scripts/odds.mjs` | How far a lender gets with its drills |
 | `lib/world.ts`, `test/` | The tests. `attacks.test.ts` repeats every attack from the security review |
-| `web/` | The page. `chain.ts` holds every chain call, `send.ts` sends each transaction exactly once |
-| `scripts/deploy.ts`, `preflight.mjs`, `fund-demo.mjs`, `live.ts` | BSC testnet steps (see SUBMISSION.md) |
+| `web/` | The demo page. `chain.ts` holds every chain call, `send.ts` sends each transaction exactly once, `coin.ts` and `coin.worker.ts` show the logo |
+| `landing/` | The landing page. It acts out the idea with made-up numbers and is not connected to a chain |
+| `landing/faultline-logo.js`, `scripts/logo.mjs` | Draws the coin; writes its still versions |
+| `scripts/site.mjs` | `npm run site` puts the landing page and the demo in one folder to host |
+| `scripts/e2e.mjs` | Drives the demo in Chromium |
+| `scripts/deploy.ts`, `preflight.mjs`, `fund-demo.mjs`, `live.ts` | BSC testnet steps (see [SUBMISSION.md](SUBMISSION.md)) |
 
 **How the sum works.** Each member's weight packs its advance in the low 56 bits and a 1 above them, so one encrypted sum gives both money and head count. Requests above `cap / 2` count as zero, which also rules out overflow. Checking only the new member's four slots is enough, because no other dependency's total changes.
 
@@ -146,3 +150,7 @@ The chain earns its place when the answer **controls money**. The lender cannot 
 ## Scale
 
 Cost per supplier grows with the number of earlier members. A pool of 8 with 4 slots peaks at 13.6M of 20M HCU in one transaction. Checking one slot per step instead of two would allow larger pools. If the possible dependencies come from a public list of at most 256, a bitmap is about 15 times cheaper per pair at 4 slots and 59 times at 8. It is not used because it limits what suppliers can declare and does not directly give the money behind each dependency. Measurements are in VERIFICATION.md.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The two typefaces, Instrument Sans and Spline Sans Mono, are under the SIL Open Font License.
