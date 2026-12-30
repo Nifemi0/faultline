@@ -1,0 +1,84 @@
+/* The docs page. Colours, type, bar and footer come from ../style.css. */
+.docs { overflow-x: clip; }
+html:has(.docs) { scroll-padding-top: 96px; }
+.docs .bar { background: var(--ground); gap: 24px; }
+.docs .name svg { animation: none; }
+.home { color: var(--quiet); font-size: 15px; padding: 12px 0; }
+.home:hover { color: var(--text); }
+.top { padding: clamp(120px, 13vw, 184px) var(--edge) 0; }
+.top h1 { font-size: clamp(34px, 5vw, 68px); }
+.top p { color: var(--soft); font-size: 18px; line-height: 1.5; max-width: 54ch; margin-top: 24px; }
+.body { display: grid; grid-template-columns: 230px minmax(0, 760px); gap: 0 clamp(40px, 8vw, 128px); padding: clamp(48px, 5vw, 80px) var(--edge) 0; }
+.toc { border: 0 !important; position: sticky; top: 96px; align-self: start; max-height: calc(100vh - 116px); overflow-y: auto; }
+.toc summary { display: none; }
+.toc ol { list-style: none; padding: 0; }
+.toc li a { display: block; padding: 6px 0; color: var(--quiet); font-size: 15px; line-height: 1.4; }
+.toc li a:hover, .toc li a[aria-current] { color: var(--text); }
+.docs main section + section { margin-top: clamp(64px, 6vw, 92px); }
+.docs h2 { font-size: clamp(27px, 2.6vw, 36px); margin-bottom: 20px; }
+.docs main p { color: var(--soft); max-width: 66ch; }
+.docs main p + p, .docs main table + p, .docs main .flow + p, .docs main dl + p, .code + p, .plain-list + p { margin-top: 16px; }
+.docs main strong { color: var(--text); font-weight: 500; }
+.docs main a, .top a { color: var(--text); text-decoration: underline; text-decoration-color: var(--quiet); text-underline-offset: 4px; }
+.docs main a:hover, .top a:hover { text-decoration-color: currentColor; }
+.docs code { font: 400 .9em/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); overflow-wrap: anywhere; }
+.who { margin: 26px 0; }
+.who div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 4px 20px; padding: 14px 0; border-top: 1px solid var(--line); }
+.who div:last-child { border-bottom: 1px solid var(--line); }
+.who dt { font-weight: 500; }
+.who dd { margin: 0; color: var(--soft); }
+.flow { list-style: none; padding: 0; counter-reset: f; border-bottom: 1px solid var(--line); }
+.flow li { counter-increment: f; display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1.9fr); gap: 4px 16px; padding: 18px 0; border-top: 1px solid var(--line); }
+.flow li::before { content: counter(f); color: #ef8570; font-weight: 500; font-size: 18px; line-height: 1.4; }
+.flow h3 { font-size: 18px; line-height: 1.4; }
+* + .flow { margin-top: 24px; }
+.fill { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 28px; border-radius: 20px; overflow: hidden; background: var(--glass); }
+.fill div { padding: 16px 14px 44px; background: linear-gradient(180deg, #e57c66, #d4634b); color: var(--on-fill); line-height: 1.35; }
+.fill div + div { box-shadow: inset 1px 0 #ffffff40; }
+.fill b { display: block; font-weight: 500; font-size: 17px; }
+.fill .out { background: none; color: var(--soft); box-shadow: inset 3px 0 var(--text); }
+.docs main .under { width: 66.66%; max-width: none; margin: 8px 0 24px; text-align: right; color: var(--text); font-weight: 500; font-size: 15px; }
+.docs main .note { margin-top: 24px; padding: 20px 22px; border-radius: 20px; background: var(--glass); max-width: none; }
+.plain-list { list-style: none; padding: 0; }
+* + .plain-list { margin-top: 20px; }
+.plain-list li { color: var(--soft); padding: 13px 0; border-top: 1px solid var(--line); max-width: none; }
+.plain-list li:last-child { border-bottom: 1px solid var(--line); }
+table { width: 100%; border-collapse: collapse; margin-top: 24px; font-size: 15px; line-height: 1.45; }
+th, td { text-align: left; vertical-align: top; padding: 12px 16px 12px 0; border-top: 1px solid var(--line); font-weight: 400; color: var(--soft); }
+thead th { border: 0; color: var(--quiet); }
+tbody th { color: var(--text); font-weight: 500; }
+tbody tr:last-child > * { border-bottom: 1px solid var(--line); }
+#reads tbody th { width: 27%; }
+#contracts th, #calls tbody th { width: 38%; }
+.docs .addr { font: 400 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; display: inline-block; padding: 2px 0; }
+.code { position: relative; margin-top: 18px; }
+.code pre { background: var(--glass); border-radius: 20px; padding: 20px 100px 20px 22px; overflow-x: auto; }
+.code code { overflow-wrap: normal; line-height: 1.7; }
+.code .copy { position: absolute; top: 8px; right: 8px; min-height: 44px; padding: 0 16px; background: var(--glass); }
+.docs footer { padding-bottom: clamp(36px, 3.4vw, 54px); }
+
+@media (max-width: 900px) {
+  html:has(.docs) { scroll-padding-top: 84px; }
+  .docs .home { display: none; }
+  .body { grid-template-columns: minmax(0, 1fr); }
+  .toc { position: static; max-height: none; border-top: 1px solid var(--line) !important; border-bottom: 1px solid var(--line) !important; margin-bottom: 56px; }
+  .toc summary { display: flex; }
+  .toc ol { padding-bottom: 16px; }
+  .toc li a { padding: 10px 0; font-size: 16px; }
+}
+@media (max-width: 640px) {
+  .flow li { grid-template-columns: 28px minmax(0, 1fr); }
+  .flow p { grid-column: 2; }
+  .who div { grid-template-columns: minmax(0, 1fr); }
+  .fill div { padding: 14px 10px 30px; font-size: 14.5px; }
+  .code pre { padding: 60px 18px 20px; } /* the button gets its own line, so it covers no command */
+  .stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stack, .stack tbody, .stack tr, .stack th, .stack td { display: block; }
+  .stack tr { padding: 14px 0; border-top: 1px solid var(--line); }
+  .stack tr:last-child { border-bottom: 1px solid var(--line); }
+  .stack tr > * { border: 0 !important; padding: 2px 0; width: auto !important; }
+  .stack td { display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 12px; }
+  .stack td::before { content: attr(data-l); color: var(--quiet); }
+  #contracts .stack td, #calls .stack td { display: block; }
+  #contracts .stack td::before, #calls .stack td::before { content: none; }
+}

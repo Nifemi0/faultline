@@ -51,7 +51,7 @@ Nothing in the page is scripted. Edit the inputs and the result changes; `npm ru
 | `lib/odds.js`, `scripts/odds.mjs` | How far a lender gets with its drills |
 | `lib/world.ts`, `test/` | The tests. `attacks.test.ts` repeats every attack from the security review |
 | `web/` | The demo page. `chain.ts` holds every chain call, `send.ts` sends each transaction exactly once, `coin.ts` and `coin.worker.ts` show the logo |
-| `landing/` | The landing page. It acts out the idea with made-up numbers and is not connected to a chain |
+| `landing/` | The landing page, which acts out the idea with made-up numbers and is not connected to a chain, and the documentation page in `landing/docs/` |
 | `landing/faultline-logo.js`, `scripts/logo.mjs` | Draws the coin; writes its still versions |
 | `scripts/site.mjs` | `npm run site` puts the landing page and the demo in one folder to host |
 | `scripts/e2e.mjs` | Drives the demo in Chromium |

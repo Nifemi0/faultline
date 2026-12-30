@@ -34,8 +34,8 @@ button[aria-disabled=true] { opacity: .5; cursor: default; background: var(--fil
 .name svg { width: 32px; height: 32px; animation: arrive .3s .5s backwards; } @keyframes arrive { from { opacity: 0; } } /* a moment, so it is not seen before the opening begins */
 .opening .name svg { visibility: hidden; }
 .coin { position: fixed; z-index: 6; pointer-events: none; animation: arrive .15s; }
-.bar ul { display: flex; gap: 28px; list-style: none; padding: 0; }
-.bar li a { display: block; padding: 10px 0; font-size: 15px; color: var(--quiet); transition: color .3s; }
+.bar ul { display: flex; gap: clamp(18px, 2.6vw, 28px); list-style: none; padding: 0; }
+.bar li a { display: block; white-space: nowrap; padding: 10px 0; font-size: 15px; color: var(--quiet); transition: color .3s; }
 .bar li a:hover, .bar li a[aria-current] { color: var(--text); }
 .act { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; }
 .menu { display: none; min-height: 44px; padding: 0 18px; }
