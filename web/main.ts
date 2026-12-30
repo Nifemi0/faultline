@@ -393,8 +393,8 @@ function column(s: Supplier) {
     <div class="works" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="plate"><h3>${esc(s.name)}</h3><p>${word}${s.hit ? `<b>collapsed</b>` : ""}</p></div>
     <div class="shaft">${[0, 1, 2, 3].map((i) => {
-      const on = picked?.seat === s.seat && picked.slot === i, h = s.handles[i];
-      return `<button class="slot ${on ? "on" : ""}" data-slot="${s.seat}.${i}" ${h && s.state === "assessed" ? (busy ? `aria-disabled="true"` : "") : "disabled"} aria-pressed="${on}" aria-label="${esc(s.name)}, sealed dependency ${i + 1}"><span>${h ? `${h.slice(0, 10)}…` : "empty"}</span></button>`;
+      const on = picked?.seat === s.seat && picked.slot === i, h = s.handles[i], shown = h ? `${h.slice(0, 10)}…` : "empty";
+      return `<button class="slot ${on ? "on" : ""}" data-slot="${s.seat}.${i}" ${h && s.state === "assessed" ? (busy ? `aria-disabled="true"` : "") : "disabled"} aria-pressed="${on}" aria-label="${esc(s.name)}, sealed dependency ${i + 1}, ${shown}"><span>${shown}</span></button>`;
     }).join("")}</div>
   </div>`;
 }
@@ -422,6 +422,9 @@ function fault() {
   });
   return `<svg class="fault" data-key="crack${cracks}" viewBox="0 0 1000 90" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts.join(" ")}" vector-effect="non-scaling-stroke"/></svg>`;
 }
+
+/** Where the suppliers are a strip to swipe. Until there is a box to pick, the arrow keys need the strip itself. */
+const narrow = matchMedia("(max-width: 820px)");
 
 /** The line next to "Ask". */
 function heard() {
@@ -457,7 +460,7 @@ function page() {
     <section class="say" aria-label="The story so far"><canvas class="coin" aria-hidden="true"></canvas><p role="status" aria-atomic="true">${sentence()}</p><div class="do"><div class="acts">${actions()}</div><div class="fine">${fine()}</div></div></section>
     <div class="strip">
       <div class="hint" aria-hidden="true"><span>Swipe to see all ${n}</span><span class="map">${suppliers.map((s) => `<i class="${fate(s)} ${s.state}" style="--tall:${tall(s)}px"></i>`).join("")}</span></div>
-      <div class="land"><section class="cut" aria-label="Suppliers and their sealed dependencies" style="--n:${n}"><div class="cols">${suppliers.map(column).join("")}</div>${fault()}</section></div>
+      <div class="land"><section class="cut" aria-label="Suppliers and their sealed dependencies" style="--n:${n}"${!reports.length && narrow.matches ? ` tabindex="0"` : ""}><h2 class="hide">The suppliers</h2><div class="cols">${suppliers.map(column).join("")}</div>${fault()}</section></div>
     </div>
     <dl class="figures">
       ${cell("Promised to suppliers", r && usd(r.lent), before && usd(before.lent))}

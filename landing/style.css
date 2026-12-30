@@ -46,7 +46,7 @@ button[aria-disabled=true] { opacity: .5; cursor: default; background: var(--fil
 .part h2 { font-size: clamp(32px, 3.7vw, 54px); max-width: 15em; }
 .part h2 > span { display: block; }
 .part h2 > span + span { color: var(--quiet); }
-.js .part h2:not(.in) { visibility: hidden; }
+.js .part h2:not(.in) { opacity: 0; } /* not visibility: a screen reader has to find it before it is scrolled to */
 details { border-top: 1px solid var(--line); }
 details:last-child { border-bottom: 1px solid var(--line); }
 summary { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 62px; font-size: 18px; font-weight: 500; letter-spacing: -.015em; cursor: pointer; list-style: none; }
@@ -155,7 +155,7 @@ figure circle.hot, figure text.hot { fill: #ef8570; }
 .proof dl div { display: grid; grid-template-columns: 56px 1fr; padding: 4px 0; }
 .proof dt { color: var(--quiet); }
 .proof dd { margin: 0; }
-.proof dd a { text-decoration: underline; text-decoration-color: var(--quiet); text-underline-offset: 4px; }
+.proof dd a { display: inline-block; padding: 4px 0; margin: -4px 0; text-decoration: underline; text-decoration-color: var(--quiet); text-underline-offset: 4px; }
 
 /* Footer: one sheet of the hero's glass. The name is sealed in it and clears only where you look. */
 footer { --x: 50%; --y: 50%; --r: clamp(84px, 13vw, 210px); margin-left: calc(var(--edge) * .4); margin-right: calc(var(--edge) * .4); margin-bottom: calc(var(--edge) * .4); padding: clamp(36px, 3.4vw, 54px) 0 0; border-radius: 40px; overflow: clip; background: var(--glass); touch-action: pan-y; }
@@ -166,11 +166,13 @@ footer { --x: 50%; --y: 50%; --r: clamp(84px, 13vw, 210px); margin-left: calc(va
 .sealed-name canvas:first-child { mask-image: radial-gradient(circle var(--r) at var(--x) var(--y), #0000 60%, #000); }
 .sealed-name canvas + canvas { mask-image: radial-gradient(circle var(--r) at var(--x) var(--y), #000 60%, #0000); }
 
+/* A tablet: no room for the note beside the button. */
+@media (max-width: 1240px) { .controls { flex-wrap: wrap; } #fact { flex: 1 0 100%; } }
 @media (max-width: 900px), (max-aspect-ratio: 1/1) {
   .stage { height: auto; min-height: 0; padding: 100px var(--edge) 26px; }
   .stage > :not(canvas) { width: auto; }
   .stage h1 { width: auto; font-size: clamp(25px, 8.2vw, 54px); min-height: 0; height: 3.18em; justify-content: flex-start; }
-  .stage .suppliers { width: 34vw; margin-top: 42px; }
+  .stage .suppliers { width: max(34vw, 126px); margin-top: 42px; }
   .suppliers li { grid-template-columns: 1fr auto; gap: 0 8px; padding: 0; height: clamp(43px, 6.2vh, 60px); align-content: start; }
   .suppliers b { font-size: 17px; }
   .controls { flex-wrap: wrap; margin-top: 30px; }
