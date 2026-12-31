@@ -89,7 +89,8 @@ Other checks that day, on local chains with simulated encryption unless it says 
 - The page keeps its pool after a reload in the middle of sealing, of a drill, of a newcomer joining and of the payout. Each call was sent once. It says so when the network stops answering, and explains a wrong network and wrong settings. `npm run e2e` covers all of this.
 - `examples/integrate.mjs` ran from joining to payout with a separate key for each party.
 - The BSC testnet code on the documentation page: a supplier read its own offer in the example pool, the lender was refused, and a list was encrypted. No transaction was sent.
-- Not tested: the new fillers and the reload in a full story on BSC testnet, a real browser wallet, Safari, Firefox, a real phone.
+- **The full story on BSC testnet with the page**, real encryption and the new fillers: pool [`0x6a46…361b`](https://testnet.bscscan.com/address/0x6a46a3ba37414e4a567d3654cc583d2b23c7361b), 63 transactions in 566 seconds, about 0.004 tBNB. The page was reloaded right after a `submit` and right after a `drill`, carried on both times, and sent each contract call once. The verifier accepted all six lists, three of five collapsed, then three of six, and $500,000 was paid out. The lender could read 2 of the 7 values it asked for, another supplier none. Read back from the chain: all six members submitted, consented, assessed, opened, attested and claimed, and the code matches `Faultline.sol` apart from the values set at creation.
+- Not tested: a real browser wallet, Safari, Firefox, a real phone.
 
 ### Development tools
 
