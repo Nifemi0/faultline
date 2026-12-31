@@ -223,3 +223,13 @@ Both pages were checked in Chromium on a local chain, with an accessibility scan
 - Fixed: hidden headings that a screen reader could not find; sealed boxes whose spoken name left out the code they show; a strip of suppliers that the keyboard could not scroll on a phone before the first list is sealed; a note squeezed into a narrow column on tablets; example entries cut off when six suppliers share a row; no preview when a link is shared.
 - Left as it is: on a phone held sideways, the longest example entry is wider than its field. It scrolls inside the field.
 - Not checked: a real phone, Safari, Firefox.
+
+## The pool app (31 December, late)
+
+`npm run e2e:app` plays a pool from opening to repayment in Chromium on a local chain: a lender, a verifier, five suppliers and a stranger, each in a separate browser with a simulated wallet that speaks EIP-6963 and EIP-1193, about 70 transactions in all.
+
+- Tested on the way: refused prompts (connecting, opening, between sealing and opening the list, in the middle of the assessment); a wallet on another network that does not know ours; bad addresses, names, amounts and codes; a code meant for another supplier; a list that says more than the documents, the supplier's removal and its second try; a pool with too little money; a balance that is too low; a reload while a payment is under way, which is found and not made again; a change of account; a contract that is not a Faultline pool; no wallet at all.
+- An accessibility scan (axe-core 4) and a check for overflow and small touch targets at 18 stops, at 320, 390 and 1280 pixels wide: nothing found.
+- On BSC testnet, reading only: the app recognised the pool of 31 December by its code, moved the simulated wallet to the network, and read the lender's figures and two suppliers' offers with real encryption. It sent no transaction.
+- **Not tested**: a real wallet, sending transactions on BSC testnet from this app, a wallet's own browser on a phone, Safari, Firefox.
+- Known limits: the verifier must hand over each code outside the app; if its browser forgets them it needs its own copy; the assessment asks the wallet once for each step, nine times for five suppliers; repayments left in a batch wait up to 30 days.

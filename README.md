@@ -18,7 +18,8 @@ Needs Node 22.23.4 or newer. No wallet, no keys, no compiler download.
 npm ci
 npm run demo        # local chain on 4245, page on http://127.0.0.1:4200
 npm run e2e         # in a second terminal: drives the page in Chromium (needs Playwright)
-npm test            # 95 tests; CASES=100 npm test for more random pools
+npm run e2e:app     # the pool app, with eight simulated wallets
+npm test            # 96 tests; CASES=100 npm test for more random pools
 npm run gate        # the feasibility measurements
 npm run odds        # how much three drills give away
 npm run typecheck && npm run build
@@ -39,6 +40,16 @@ npm run live        # the whole story on BSC testnet; needs funded test wallets,
 
 Nothing in the page is scripted. Edit the inputs and the result changes; `npm run e2e` checks that.
 
+## The pool app
+
+`web/app/` is a page for real use: `http://127.0.0.1:4200/app/` after `npm run demo`. Each person connects their own wallet, and the page shows what is theirs to do.
+
+- **Lender**: opens a pool, proposes suppliers, runs the assessment, drills and reports, pays in, sets the advances aside, takes out what is free.
+- **Verifier**: lets suppliers in, makes a private code for each, compares the sealed list with the documents. It is offered "Approve" only when every number is explained.
+- **Supplier**: looks at the group, seals its list with its private code, reads its offer, collects, repays.
+
+The private code is the salt from `lib/ids.js` with a check at its end, so that a code for another supplier or another pool is refused before anything is sent. The verifier hands it over outside the app, and its browser keeps a copy. The page accepts only contracts whose code is this repository's `Faultline.sol`, with the known test token. It never holds a key, and it sends no new transaction while an earlier one from the same tab is undecided. It has not been used with a real wallet yet; see VERIFICATION.md.
+
 ## Files
 
 | Path | What it is |
@@ -58,6 +69,8 @@ Nothing in the page is scripted. Edit the inputs and the result changes; `npm ru
 | `landing/faultline-logo.js`, `scripts/logo.mjs` | Draws the coin; writes its still versions |
 | `scripts/site.mjs` | `npm run site` puts the landing page and the demo in one folder to host |
 | `scripts/e2e.mjs` | Drives the demo in Chromium |
+| `web/app/` | The pool app: `wallet.ts` (the visitor's wallet), `pool.ts` (one pool), `main.ts` (the three screens) |
+| `scripts/e2e-app.mjs` | Plays a pool on the pool app with eight simulated wallets |
 | `scripts/deploy.ts`, `preflight.mjs`, `fund-demo.mjs`, `live.ts` | BSC testnet steps (see [SUBMISSION.md](SUBMISSION.md)) |
 
 **How the sum works.** Each member's weight packs its advance in the low 56 bits and a 1 above them, so one encrypted sum gives both money and head count. Requests above `cap / 2` count as zero, which also rules out overflow. Checking only the new member's four slots is enough, because no other dependency's total changes.

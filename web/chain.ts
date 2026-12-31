@@ -2,13 +2,11 @@
 // Local: Zama's cleartext mock on chain 31337. BSC testnet: the real relayer and coprocessor.
 import { createPublicClient, createWalletClient, encodeDeployData, encodeFunctionData, http, parseAbi, type Hex } from "viem";
 import { mnemonicToAccount, type HDAccount } from "viem/accounts";
-import { bscTestnet as bscTestnetViem, hardhat, sepolia as sepoliaViem } from "viem/chains";
-import { bscTestnet, sepolia } from "@fhevm/sdk/chains";
-import { createFhevmClient, setFhevmRuntimeConfig } from "@fhevm/sdk/viem";
-import { createFhevmCleartextClient } from "@fhevm/sdk/viem/cleartext";
+import { bscTestnet as bscTestnetViem, hardhat } from "viem/chains";
 import pool from "../artifacts/contracts/Faultline.sol/Faultline.json";
 import mock from "../artifacts/contracts/mocks/MockCUSDC.sol/MockCUSDC.json";
-import { LOCAL_FHEVM, TESTNET_TOKENS } from "../lib/local.js";
+import { TESTNET_TOKENS } from "../lib/local.js";
+import { encryption } from "./fhe";
 import { sendOnce } from "./send";
 
 export type Deployment = { chainId: 31337 | 97; rpc: string; mnemonic?: string };
@@ -18,7 +16,6 @@ type Value = { type: "euint64" | "euint8"; value: bigint };
 // Hardhat's public development phrase. It controls nothing outside a local chain.
 const DEV = "test test test test test test test test test test test junk";
 
-const SEPOLIA = "https://ethereum-sepolia-rpc.publicnode.com";
 const { cUSDC: CUSDC, USDC } = TESTNET_TOKENS as Record<string, Hex>;
 const TOKENS = parseAbi(["function mint(address to, uint256 amount)", "function approve(address spender, uint256 amount) returns (bool)", "function wrap(address to, uint256 amount)"]);
 
@@ -52,15 +49,7 @@ export async function connect(d: Deployment) {
   const pub = createPublicClient({ chain, transport, pollingInterval: isMock ? 60 : 1500 });
   const there = await pub.getChainId();
   if (there !== d.chainId) throw new Setup("This page reached the wrong network.", `It needs ${network(d.chainId)}, but the address in its settings leads to ${network(there)}. ${FIX}`);
-  setFhevmRuntimeConfig({});
-  const fhe: any = isMock
-    ? createFhevmCleartextClient({ publicClient: pub as any, chain: LOCAL_FHEVM as any })
-    : createFhevmClient({
-      publicClient: pub as any, chain: bscTestnet,
-      // Zama records its public key on Ethereum, so the SDK checks the key it downloads against Sepolia.
-      options: { keyVerification: { chain: sepolia, client: createPublicClient({ chain: sepoliaViem, transport: http(SEPOLIA) }) as any } },
-    });
-  await fhe.ready;
+  const fhe = await encryption(pub, isMock);
 
   const wallet = (a: HDAccount) => createWalletClient({ account: a, chain, transport });
   const log: Tx[] = [];

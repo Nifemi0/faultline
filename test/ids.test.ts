@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { encodeAbiParameters, keccak256 } from "viem";
-import { canonicalize, checkSlots, evidenceHash, filler, newSalt, slotsFor, toId } from "../lib/ids.js";
+import { canonicalize, checkSlots, evidenceHash, filler, newSalt, readCode, slotsFor, toId, writeCode } from "../lib/ids.js";
 import { odds } from "../lib/odds.js";
 import { COUNTRIES, PROVIDERS, REGIONS } from "../lib/regions.js";
 
@@ -65,6 +65,14 @@ describe("slots", () => {
     assert.equal(new Set(all).size, 5);
     assert.equal(filler(whose, 0), filler({ ...whose }, 0), "the verifier gets the same number");
     for (const salt of [undefined, "", "0x1234", `0x${"0".repeat(64)}`]) assert.throws(() => slotsFor([], { ...whose, salt } as any), /random 32-byte salt/);
+  });
+  it("hands the salt over as a code that fits one supplier in one pool only", () => {
+    const code = writeCode(whose);
+    assert.equal(code.length, 77);
+    assert.equal(readCode(`  ${code.toUpperCase()}\n`, whose), whose.salt);
+    for (const other of [{ pool: B, supplier: B }, { pool: A, supplier: A }]) assert.throws(() => readCode(code, other), /another supplier or another pool/);
+    assert.throws(() => readCode(code.replace("5a5a", "5a5b"), whose), /another supplier or another pool/);
+    for (const bad of ["", undefined, whose.salt, code.slice(0, -1), `${code}0`]) assert.throws(() => readCode(bad as any, whose), /not a whole private code/);
   });
   it("puts a real name in every position equally often", () => {
     const [id, at] = [toId("port:NLRTM", A), [0, 0, 0, 0]];
