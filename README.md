@@ -18,18 +18,19 @@ Needs Node 22.23.4 or newer. No wallet, no keys, no compiler download.
 npm ci
 npm run demo        # local chain on 4245, page on http://127.0.0.1:4200
 npm run e2e         # in a second terminal: drives the page in Chromium (needs Playwright)
-npm test            # 90 tests; CASES=100 npm test for more random pools
+npm test            # 95 tests; CASES=100 npm test for more random pools
 npm run gate        # the feasibility measurements
 npm run odds        # how much three drills give away
 npm run typecheck && npm run build
+node examples/integrate.mjs   # while the demo runs: a separate app with one key per party
 npm run live        # the whole story on BSC testnet; needs funded test wallets, see scripts/live.ts
 ```
 
 ## What happens
 
 1. The lender nominates suppliers. A separate **verifier** admits them.
-2. Each supplier encrypts four identifiers, in random order, and a requested advance. It agrees to the exact member list.
-3. Each supplier opens its identifiers to the verifier, who compares them with documents and records a salted hash. Nobody is assessed before everybody has been checked.
+2. The verifier gives each supplier a random salt in private. The supplier encrypts four identifiers, in random order, and a requested advance. Slots it does not need hold fillers made from that salt. It agrees to the exact member list.
+3. Each supplier opens its identifiers to the verifier, who compares them with documents and records a salted hash. Each of the four numbers must be a name in the documents or a filler that the salt explains. Nobody is assessed before everybody has been checked.
 4. `assessNext()` compares each supplier with the earlier ones. If the money behind any of its dependencies would pass the cap, its advance becomes zero. Only that supplier can read the result.
 5. The lender picks a sealed slot and runs `drill()`. It reads how many suppliers fall and how much money is behind them, or zero if fewer than three fall. Each supplier can read only whether it falls itself.
 6. To add a supplier, every current member must agree to the new list first. The newcomer is then checked and assessed like the others.
@@ -46,7 +47,9 @@ Nothing in the page is scripted. Edit the inputs and the result changes; `npm ru
 | `contracts/mocks/` | Local test token, and a hostile one that calls the pool back. Both refuse any chain but 31337 |
 | `contracts/bench/GateBench.sol`, `scripts/gate.ts` | Feasibility benchmark |
 | `contracts/bench/Probe.sol`, `scripts/probe.ts` | Asks Zama's testnet for three computed values, to see whether it is working |
-| `lib/ids.js`, `lib/regions.js` | Turns a name into a 64-bit identifier; salted evidence; the hash of a member list |
+| `lib/ids.js`, `lib/regions.js` | Turns a name into a 64-bit identifier; fillers and the verifier's check; salted evidence; the hash of a member list |
+| `lib/local.js` | The addresses of a local chain and of the test tokens |
+| `examples/integrate.mjs` | A small app of its own, with one key for each party. Start here to use a pool from other software |
 | `lib/reference.js` | Plaintext model the tests compare against |
 | `lib/odds.js`, `scripts/odds.mjs` | How far a lender gets with its drills |
 | `lib/world.ts`, `test/` | The tests. `attacks.test.ts` repeats every attack from the security review |
@@ -85,7 +88,7 @@ All of this rests on Zama's network: a threshold of its key holders could decryp
 
 - **Money moves in totals.** The lender can pay in and withdraw as often as it likes, and so measure its free money to the last unit. Free money therefore changes only with a settlement or a batch of repayments. One test makes 492 lender transactions around five collections and learns the total, nothing else.
 - **No guessing.** Names are easy to guess, so no function accepts a guessed identifier. Drills only target slots a member submitted, the slot number is encrypted, and the evidence hash is salted.
-- **No plants.** A lender could plant suppliers that list a guess, then drill them. But the lender cannot admit members, every member must agree to every change of the list, and nobody is assessed before the verifier has seen documents for what everybody submitted.
+- **No plants.** A lender could plant suppliers that list a guess, then drill them. But the lender cannot admit members, every member must agree to every change of the list, and nobody is assessed before the verifier has explained all four numbers of everybody: a name in the documents, or a filler. `checkSlots` in `lib/ids.js` does that. The salt comes from the verifier, because a supplier that chose its own could try salts until a filler matched a guess.
 - **Nothing about one or two.** Nothing is computed below 5 members. Drill figures, peaks and a supplier's own outcome read zero when fewer than 3 suppliers share the dependency.
 - **Few drills.** Three at most for the life of the pool, and none after repayments have been released: a figure from before and one from after would show how much of the batch came from one group.
 
@@ -113,7 +116,7 @@ Tests named `OPEN` show the first five.
 - **Refusals.** A refused supplier learns that at least two earlier members share a dependency with it. With only two earlier members, it knows which two. Refused suppliers count in a drill with no money, so a loss may rest on fewer suppliers than the count says.
 - **Silence.** On chain, a refused supplier looks like the others only if it collects its zero and pays back its zero.
 - **Instalments.** Equal parts spread over several batches can be solved for. Pay back at once, or in uneven parts.
-- **Counts of dependencies.** Hidden: everyone submits four, with random filler. A supplier with more than four must choose, and that is a real limit.
+- **Counts of dependencies.** Hidden from all but the verifier: everyone submits four, with fillers. A supplier with more than four must choose, and that is a real limit.
 - **Matching across pools.** Identifiers are bound to the pool address, so two pools cannot be compared.
 
 ### What a supplier should check before it joins
@@ -124,7 +127,8 @@ Tests named `OPEN` show the first five.
 
 ### Still open
 
-- **A lender and verifier who collude, plus two planted suppliers, can test one guess per drill.** This now takes false evidence; an `OPEN` test shows it. Nothing on chain can tell a real company from a fake one. Suppliers must trust the verifier.
+- **Everything rests on the verifier doing its check.** The contract never sees the names, so it cannot tell whether `checkSlots` was run. If a verifier attests numbers it cannot explain, two planted suppliers can test a guess about another supplier, with a drill or from the second one's refusal alone; an `OPEN` test shows it. Nothing on chain can tell a real company from a fake one. Suppliers must trust the verifier.
+- **Until 31 December 2026 an honest verifier could miss this.** Fillers were plain random numbers, and the check only asked whether every name in the documents was there. A guess could pass as a filler. Pools whose lists were sealed the old way have that weakness; the contract itself did not change.
 - **The verifier sees every member's names**, because nobody is assessed before it has looked. It keeps that access for good, also for a member that is removed. It never sees an amount.
 - **Omission.** Encryption cannot show that a supplier left something out. What helps: every assessed supplier has given the verifier permanent read access to exactly what it submitted, so an omission can be proven after a real outage. What would help more: buyers countersigning purchase records, and a bond lost when an omission is proven. Neither is built.
 - **The link to the real world.** The verifier's hash fixes which names it checked, not that they are true.

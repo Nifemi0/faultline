@@ -25,7 +25,7 @@ let shots = 0;
 /** One visitor. `txs` lists what the page sent to a pool, in order. `at` is the chain the page is told to use. */
 async function visit(options, at = { chainId: 31337, rpc: RPC }) {
   const context = await browser.newContext(options), page = await context.newPage();
-  const v = { context, page, at, txs: [], raw: new Set(), sent: [], said: [], problems: [], refuse: () => false };
+  const v = { context, page, at, txs: [], raw: new Set(), sent: [], said: [], problems: [], refuse: () => false, mute: () => false };
   const home = [URL_, RPC, "http://127.0.0.1"].map((u) => new URL(u).hostname);
   page.on("pageerror", (e) => v.problems.push(e.message));
   page.on("console", (m) => { v.said.push(m.text()); if (m.type() === "error") v.problems.push(m.text()); });
@@ -37,6 +37,7 @@ async function visit(options, at = { chainId: 31337, rpc: RPC }) {
   await page.route("**/deployment.json", (r) => r.fulfill({ json: v.at }));
   await page.route((u) => u.href.startsWith(RPC), (r) => {
     const call = r.request().postDataJSON();
+    if (v.mute(call)) return; // no answer at all, not even an error
     if (v.refuse(call)) return r.abort();
     if (call?.method === "eth_sendRawTransaction" && !v.raw.has(call.params[0])) {
       v.raw.add(call.params[0]);
@@ -185,6 +186,94 @@ console.log("When something goes wrong");
   await v.act("restart");
   v.problems.length = 0; // the refused requests, which the browser logs
   await v.done();
+}
+{
+  // A reload keeps the pool, whatever the page was doing, and nothing is sent twice.
+  const v = await visit({ viewport: { width: 1280, height: 900 } }), { page } = v;
+  const reload = async () => { await page.waitForTimeout(150); await page.reload(); await page.waitForSelector(".acts button:not([aria-disabled])", { timeout: 60000 }); };
+  const cut = async (job, last) => { // the tab is reloaded as soon as this call has gone out
+    const before = v.names().length;
+    await v.press(`[data-do="${job}"]`);
+    while (!v.names(before).some((n, i, all) => n === last[0] && all.slice(0, i + 1).filter((x) => x === n).length === last[1])) await page.waitForTimeout(5);
+    await reload();
+    assert.match(await v.say(), /Your pool is still here.*carry on/i);
+    assert.deepEqual(await page.locator(".acts button").allInnerTexts(), ["Carry on", "Start over"]);
+    return v.act(job);
+  };
+  await v.start();
+  assert.match(await cut("sealFive", ["submit", 3]), /refused Vantage Optics/);
+  assert.deepEqual(v.names(), ["fund", ...SEAL], "sealing went on where it was");
+  const told = [await v.say(), await page.locator(".ledger li").count(), await page.locator(".cols").innerText()];
+  await reload();
+  assert.deepEqual([await v.say(), await page.locator(".ledger li").count(), await page.locator(".cols").innerText()], told, "between two steps a reload changes nothing");
+  assert.match(await cut("drill", ["drill", 1]), /3 of 5 collapse.*\(50%\)/);
+  assert.equal(await v.left(), "2 of 3", "one drill was used, not two");
+  await page.click('[data-do="invite"]');
+  await cut("join", ["attest", 1]);
+  assert.match(await v.act("drill"), /40%, down from 50%/);
+  assert.match(await cut("payout", ["claim", 2]), /\$500,000 paid out\. Vantage Optics received nothing/);
+  assert.deepEqual(v.names(), ["fund", ...SEAL, "drill", ...JOIN, "drill", "settle", ...times(6, "claim")], "the whole story, with four reloads, sent each call once");
+  assert.equal(await page.locator(".receipt").count(), 6, "every desk still has its receipt");
+  await v.act("restart"); await page.reload(); await page.waitForSelector('[data-do="sealFive"]:not([aria-disabled])');
+  assert.match(await v.say(), /look independent/, "after starting over there is nothing to go back to");
+  // A pool that is gone, because the local chain was started again, is forgotten.
+  await page.evaluate(() => sessionStorage.setItem("faultline-visit-1", JSON.stringify({ chainId: 31337, address: `0x${"12".repeat(20)}`, names: [], log: [], suppliers: [] })));
+  await reload();
+  assert.match(await v.say(), /look independent/);
+  await page.evaluate(() => sessionStorage.setItem("faultline-visit-1", "{nonsense")); await reload();
+  assert.match(await v.say(), /look independent/);
+  v.problems = v.problems.filter((p) => !/Failed to fetch|ERR_ABORTED|HTTP request failed/.test(p)); // requests that a reload cut off
+  assert.deepEqual(v.problems, []);
+  await v.context.close();
+}
+{
+  // The network goes silent: neither an answer nor an error. The page has to say so by itself.
+  const v = await visit({ viewport: { width: 390, height: 844 } }), { page } = v;
+  await v.start();
+  v.mute = () => v.names().includes("submit");
+  await page.click('[data-do="sealFive"]');
+  await page.waitForFunction(() => /has not answered for 1\d seconds\. Still trying/.test(document.querySelector(".fine").innerText), undefined, { timeout: 40000 });
+  await v.shot("silent");
+  v.mute = () => false;
+  await page.waitForFunction(() => !/has not answered/.test(document.querySelector(".fine").innerText), undefined, { timeout: 40000 });
+  await v.idle();
+  if (/did not go through/.test(await v.say())) await v.act("sealFive");
+  assert.match(await v.say(), /refused Vantage Optics/);
+  assert.deepEqual(v.names(), ["fund", ...SEAL], "the pause cost nothing");
+  await v.context.close();
+}
+{
+  // A supplier that hides something among its unused slots is stopped by the verifier, on the page too.
+  const v = await visit({ viewport: { width: 1280, height: 900 } }), { page } = v;
+  await v.start();
+  v.refuse = (call) => call?.method === "eth_sendRawTransaction" && v.names().includes("submit");
+  await v.act("sealFive", { fails: true });
+  v.refuse = () => false;
+  await page.evaluate(() => { const was = JSON.parse(sessionStorage.getItem("faultline-visit-1")); was.suppliers[0].salt = `0x${"77".repeat(32)}`; sessionStorage.setItem("faultline-visit-1", JSON.stringify(was)); });
+  await page.reload(); await page.waitForSelector('[data-do="sealFive"]:not([aria-disabled])');
+  assert.match(await v.act("sealFive", { fails: true }), /The verifier stopped\. Harbor Metals submitted \d numbers? that nobody can explain/);
+  assert.ok(!v.names().includes("attest"), "nothing was attested");
+  await v.context.close();
+}
+{
+  // Settings that cannot work: plain words, and nothing is sent.
+  const phrase = "test test test test test test test test test test test junk";
+  for (const [at, says] of [
+    [{ chainId: 97, rpc: RPC, mnemonic: phrase }, /This page reached the wrong network\. It needs BNB Chain's test network, but .* a local test chain/],
+    [{ chainId: 97, rpc: RPC, mnemonic: "not a phrase" }, /not set up properly\. The secret phrase .* mistake/],
+    [{ chainId: 56, rpc: RPC, mnemonic: phrase }, /not set up properly\. Its settings name a network/],
+  ]) {
+    const v = await visit({ viewport: { width: 390, height: 844 } }, at);
+    await v.page.goto(URL_); await v.page.waitForSelector('[data-do="open"]', { timeout: 60000 });
+    assert.match(await v.say(), says); assert.match(await v.say(), /Nothing was sent\. Only the person who runs this page can fix it/);
+    assert.equal(v.raw.size, 0);
+    await v.context.close();
+  }
+  const v = await visit({ viewport: { width: 390, height: 844 } });
+  await v.page.route("**/deployment.json", (r) => r.fulfill({ body: '{"chainId":97,', contentType: "application/json" }));
+  await v.page.goto(URL_); await v.page.waitForSelector('[data-do="open"]', { timeout: 60000 });
+  assert.match(await v.say(), /settings file, deployment\.json, has a typing mistake/);
+  await v.context.close();
 }
 {
   // No chain: say what is wrong, and carry on when it is back.

@@ -2,16 +2,16 @@ import "@fontsource/spline-sans-mono/400.css";
 import "./style.css";
 import mark from "../landing/mark.svg?raw";
 import type { Hex } from "viem";
-import { canonicalize, evidenceHash, newSalt, rosterHashOf, slotsFor, toId } from "../lib/ids.js";
+import { canonicalize, checkSlots, evidenceHash, newSalt, rosterHashOf, slotsFor, toId } from "../lib/ids.js";
 import { coin } from "./coin";
 import { patch, patchSelf } from "./patch";
 import { NEWCOMER, START } from "./story";
-import { CAP, DRILLS, TICKET, connect, type Chain, type Deployment } from "./chain";
+import { CAP, DRILLS, Setup, TICKET, connect, silence, type Chain, type Deployment } from "./chain";
 
 type Supplier = {
   name: string; deps: string[]; seat: number; key: number; handles: Hex[];
   state: "draft" | "sealed" | "checked" | "assessed"; sent?: boolean;
-  receipt?: { salt: Hex; hash: Hex }; advance?: bigint; paid?: bigint; hit?: boolean;
+  salt?: Hex; receipt?: Hex; advance?: bigint; paid?: bigint; hit?: boolean;
 };
 type Pick = { seat: number; slot: number };
 type Drill = Pick & { collapsed: bigint; loss: bigint; members: number };
@@ -44,6 +44,8 @@ let busy = "", spot: "say" | "ask" | "door" = "say"; // what is going on, and ne
 let plan = 0, sentBefore = 0; // transactions this run needs, and how many there were before it
 let begun = 0, usual = 0; // when this run started, and how many seconds it usually takes on the test network
 let halt: { title: string; text: string; entry?: boolean } | undefined;
+let stepped = 0; // when the present step of this run started
+let resume = "", back = false; // the step that a reload cut short, and whether the page is back from one
 let whole = false; // the ledger on a phone: everything, or only the latest
 
 async function run(name: string, label: string, job: () => Promise<void>, { where = "say" as typeof spot, needs = 0, seconds = 0 } = {}) {
@@ -51,9 +53,9 @@ async function run(name: string, label: string, job: () => Promise<void>, { wher
   const again = !!unfinished && !!chain && where === "say";
   busy = label; doing = name; spot = where; halt = undefined;
   plan = again ? 0 : needs; sentBefore = chain?.log.length ?? 0;
-  begun = Date.now(); usual = again ? 0 : seconds;
+  begun = stepped = Date.now(); usual = again ? 0 : seconds; back = false;
   render();
-  try { if (again) await catchUp(); await job(); if (where !== "ask") unfinished = ""; } catch (e: any) {
+  try { if (again) await catchUp(); await job(); if (where !== "ask") { unfinished = resume; back = !!resume; resume = ""; } } catch (e: any) {
     if (!(e instanceof Stop)) console.error(e);
     halt = e instanceof Stop ? { title: e.title, text: e.message } : { title: "That did not go through.", text: explain(e) };
     if (where !== "ask") unfinished = name;
@@ -61,7 +63,33 @@ async function run(name: string, label: string, job: () => Promise<void>, { wher
   busy = "";
   render();
 }
-const step = (label: string) => { busy = label; render(); };
+const step = (label: string) => { busy = label; stepped = Date.now(); render(); };
+/** Seconds without any answer from the network during this run, or 0 if it is not worth mentioning yet. */
+const quiet = () => { const s = Math.floor(Math.min(silence(), Date.now() - begun) / 1000); return s < 12 ? 0 : s; };
+
+// A reload must not cost the visitor the pool: opening one takes minutes and test coins. This tab remembers
+// where it was. The chain stays the judge, because every step looks there before it sends.
+const MEMORY = "faultline-visit-1";
+function remember() {
+  if (!chain) return; // nothing is known yet, so what an earlier page left must stay
+  try {
+    if (!pool) return sessionStorage.removeItem(MEMORY);
+    const cut = busy && spot === "say" ? doing : unfinished, log = chain.log.map(({ input, ...tx }) => tx);
+    const all = { chainId: chain.chainId, address: chain.address, token: chain.token, names: [...chain.names], log, suppliers, drills, reports, picked, sending, drillsLeft: String(drillsLeft), paid, cut };
+    sessionStorage.setItem(MEMORY, JSON.stringify(all, (_, v) => (typeof v === "bigint" ? { big: String(v) } : v)));
+  } catch { /* storage is off or full: then a reload starts over, as it always did */ }
+}
+/** Takes up the pool this tab had before it was reloaded, if that pool is still there. */
+async function recall(c: Chain) {
+  let was: any;
+  try { was = JSON.parse(sessionStorage.getItem(MEMORY) ?? "null", (_, v) => (typeof v?.big === "string" ? BigInt(v.big) : v)); } catch { return; }
+  if (was?.chainId !== c.chainId || !(await c.holds(was.address))) return;
+  c.use(was.address, was.token);
+  for (const [at, name] of was.names) c.names.set(at, name);
+  c.log.push(...was.log);
+  ({ suppliers, drills, reports, picked, sending, paid } = was);
+  drillsLeft = BigInt(was.drillsLeft); cracks = drills.length; pool = true; resume = was.cut;
+}
 
 /** The contract's own error, a lost connection, or else whatever the error says. */
 function explain(e: any): string {
@@ -82,7 +110,7 @@ async function catchUp() {
     if (n === 20) throw new Stop("The network is still busy with the last step.", "Wait a minute, then try again.");
     await new Promise((done) => setTimeout(done, 2000));
   }
-  if (pool) next.use(old.address);
+  if (pool) next.use(old.address, old.token);
   for (const [at, name] of old.names) next.names.set(at, name);
   next.log.push(...old.log);
   chain = next;
@@ -118,14 +146,19 @@ async function admit(s: Supplier) {
   await c.write(c.verifier, "admit", [at]);
 }
 
+/** What the verifier and this supplier share: the salt behind its unused slots and behind the evidence. */
+const whose = (s: Supplier) => ({ pool: chain!.address, supplier: account(s).address, salt: s.salt! });
+
 async function seal(s: Supplier) {
   const c = chain!, who = account(s);
+  s.salt ??= newSalt(); // the verifier makes it and hands it over, before the supplier seals anything
   if (!(await standing(s)).submitted) {
     step(`${s.name} seals its dependencies`);
     const roster = await shownRoster();
-    const e = await c.encrypt(who, [...slotsFor(names(s), c.address), TICKET].map((value) => ({ type: "euint64" as const, value })));
+    const e = await c.encrypt(who, [...slotsFor(names(s), whose(s)), TICKET].map((value) => ({ type: "euint64" as const, value })));
     const [i, j, k, l, advance] = e.encryptedValues;
     s.sent = true; // from here on its desk stays locked: what was sent cannot be changed
+    remember();
     await c.write(who, "submit", [[i, j, k, l], advance, e.inputProof, roster]);
   }
   s.handles = await c.read("idHandles", [who.address]);
@@ -133,7 +166,9 @@ async function seal(s: Supplier) {
 }
 
 /** The supplier opens its slots to the verifier, who compares them with its documents (here: the desk) and
- *  publishes a salted hash of what it saw. This catches a wrong entry, not one missing from both.
+ *  publishes a salted hash of what it saw. Every one of the four numbers has to be explained: as a name in the
+ *  documents, or as a filler that the salt accounts for. Otherwise a supplier could hide a guess about
+ *  somebody else among its fillers. A name that is missing from the documents too still goes unnoticed.
  *  The salt goes to that supplier's desk and nowhere else: whoever has it can test guesses at the names. */
 async function prove(s: Supplier) {
   const c = chain!, who = account(s), { opened, attested } = await standing(s);
@@ -141,11 +176,10 @@ async function prove(s: Supplier) {
   if (!attested) {
     step(`Verifier checks ${s.name}`);
     const seen = await c.decrypt(c.verifier, s.handles), listed = names(s);
-    const missing = listed.find((n) => !seen.includes(toId(n, c.address)));
-    if (missing) throw new Stop("The verifier stopped.", `${s.name} did not submit ${missing}.`);
-    const salt = newSalt();
-    s.receipt = { salt, hash: evidenceHash({ chainId: c.chainId, pool: c.address, supplier: who.address, salt, names: listed }) };
-    await c.write(c.verifier, "attest", [who.address, s.receipt.hash]);
+    const { ok, missing, unexplained } = checkSlots(seen as bigint[], listed, whose(s));
+    if (!ok) throw new Stop("The verifier stopped.", missing.length ? `${s.name} did not submit ${missing[0]}.` : `${s.name} submitted ${unexplained === 1 ? "a number" : `${unexplained} numbers`} that nobody can explain.`);
+    s.receipt = evidenceHash({ chainId: c.chainId, ...whose(s), names: listed }); remember();
+    await c.write(c.verifier, "attest", [who.address, s.receipt]);
   }
   s.state = "checked";
 }
@@ -169,7 +203,7 @@ async function assess() {
 
 /** What an entry will be sealed as, or why it cannot be. */
 function reads(entry: string) {
-  if (!entry.trim()) return { text: "unused: sealed as a random number", bad: false };
+  if (!entry.trim()) return { text: "unused: sealed as a filler number", bad: false };
   try { return { text: canonicalize(entry), bad: false }; } catch (e: any) { return { text: e.message as string, bad: true }; }
 }
 /** Names the first entry that cannot be read and goes to it. Nothing is sent before every entry is fine. */
@@ -221,7 +255,7 @@ const drill = () => run("drill", "Failing the dependency on ciphertext", async (
   suppliers.forEach((s) => (s.hit = undefined));
   // One that went through but could not be read is read now. It is never sent twice.
   if ((await c.read("drillCount")) === id) {
-    sending = { ...picked! };
+    sending = { ...picked! }; remember();
     const e = await c.encrypt(c.lender, [{ type: "euint8", value: BigInt(sending.seat * 4 + sending.slot) }]);
     await c.write(c.lender, "drill", [e.encryptedValues[0], e.inputProof]);
   }
@@ -297,11 +331,14 @@ const tryReading = () => run("tryReading", "Asking the access list", async () =>
 const HOME = /^(localhost|.*\.local|\[::1\]|(127|10)(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2})$/;
 const open = () => run("open", "Connecting to the chain", async () => {
   const res = await fetch("./deployment.json").catch(() => undefined);
-  const given: Deployment | undefined = res?.ok && res.headers.get("content-type")?.includes("json") ? await res.json() : undefined;
+  const given: Deployment | undefined = res?.ok && res.headers.get("content-type")?.includes("json") ? await res.json().catch(() => {
+    throw new Stop("This copy of the demo is not set up properly.", "Its settings file, deployment.json, has a typing mistake in it. Nothing was sent. Only the person who runs this page can fix it.");
+  }) : undefined;
   const d = given ?? (HOME.test(location.hostname) ? { chainId: 31337 as const, rpc: `http://${location.hostname}:4245` } : undefined);
   deployment = d; live = d && d.chainId !== 31337;
   if (!d || (live && !d.mnemonic)) throw new Stop("This copy of the demo is not connected to a chain.", "So nothing can be sealed here. Below you can still see the five suppliers and what each one would seal.");
-  try { chain = await connect(d); } catch (e) {
+  try { const next = await connect(d); await recall(next); chain = next; } catch (e) {
+    if (e instanceof Setup) throw new Stop(e.title, e.message);
     if (!live) throw new Stop("No local chain is running.", `Nothing answers at ${d.rpc}. Run "npm run demo" in the project folder, then try again.`);
     console.error(e);
     throw new Stop("The test network does not answer right now.", "This page is fine, but without the network nothing can be sealed. Wait a minute, then try again.");
@@ -314,6 +351,7 @@ function sentence() {
   if (halt && spot !== "ask") return `<strong>${esc(halt.title)}</strong> ${esc(halt.text)}`;
   if (busy && spot === "say") return `<strong>${esc(busy)}</strong><span class="dots" aria-hidden="true"></span>`;
   const n = suppliers.length, fresh = suppliers.at(-1)!, last = drills.at(-1);
+  if (unfinished && chain && back) return "<strong>Your pool is still here.</strong> The page was reloaded in the middle of a step. You can carry on from there.";
   if (unfinished && chain) return "<strong>The last step stopped halfway.</strong> Try again to carry on from there.";
   if (paid) return `<strong>${usd(suppliers.reduce((a, s) => a + s.paid!, 0n))} paid out.</strong> ${suppliers.filter((s) => !s.paid).map((s) => esc(s.name)).join(", ") || "Nobody"} received nothing. On chain every payment looks the same.`;
   if (!pool) return `<strong>You are the lender.</strong> Five suppliers look independent, and each wants ${usd(TICKET)}. Do any of them rely on the same thing? They won't tell you.`;
@@ -340,7 +378,7 @@ function share(d: Drill) {
 const button = (job: string, label: string, look = "go", off = false) => `<button class="${look}" data-do="${job}"${off ? ` aria-disabled="true"` : ""}>${label}</button>`;
 function action() {
   if (!chain) return unfinished ? button("open", "Try again") : button("sealFive", "Seal and check five suppliers", "go", true);
-  if (unfinished) return button(unfinished, "Try again") + button("restart", "Start over", "quiet");
+  if (unfinished) return button(unfinished, back ? "Carry on" : "Try again") + button("restart", "Start over", "quiet");
   if (paid) return button("restart", "Start over");
   if (!pool) return button("sealFive", "Seal and check five suppliers");
   if (suppliers.at(-1)!.state === "draft") return button("join", "Get consent and add it");
@@ -360,12 +398,17 @@ function gauge() {
   const left = usual - gone, time = !live || !usual ? "" : left > 90 ? `about ${Math.round(left / 60)} minutes left` : left > 45 ? "about a minute left" : left > 5 ? "less than a minute left" : "the network is slow, still working";
   return `<span class="bar" aria-hidden="true"><i style="width:${(part * 100).toFixed(1)}%"></i></span>${[plan ? `${sent} of ${plan} transactions` : "", time].filter(Boolean).join(", ")}`;
 }
-setInterval(() => { if (busy && spot === "say" && live) patch($(".fine"), fine()); }, 1000);
+setInterval(() => { if (busy) spot === "ask" ? patch($(".heard"), heard()) : patch($(".fine"), fine()); }, 1000);
+/** A network that says nothing looks just like a page that hangs, so the page says which one it is. */
+function silent() {
+  const s = quiet();
+  return s && `<b class="quiet-net">The network has not answered for ${s} seconds.</b> Still trying. Nothing is sent twice.${pool && s >= 45 ? " You can also reload this page: your pool is kept." : ""}`;
+}
 
 /** The line under the buttons. */
 function fine() {
-  if (busy && spot === "door") return `${busy}…`;
-  if (busy && spot === "say") return gauge();
+  if (busy && spot === "door") return silent() || `${busy}…`;
+  if (busy && spot === "say") return silent() || gauge() + (live && Date.now() - stepped > 90_000 ? "<br>This step is taking longer than usual. Still waiting." : "");
   if (!chain || halt?.entry) return "";
   if (unfinished && !pool) return "Nothing was sealed yet, so this starts from the beginning.";
   if (unfinished) return unfinished === "drill" ? "If the drill went through, this reads its result. It never uses a second one." : "What already went through is not repeated.";
@@ -406,7 +449,7 @@ function desk(s: Supplier) {
   };
   return `<div class="place" id="desk${s.seat}" data-key="desk${s.seat}">
     <fieldset class="desk" ${busy || s.sent || s.state !== "draft" ? "disabled" : ""}><legend>${esc(s.name)}</legend>${s.deps.map(field).join("")}</fieldset>
-    ${s.state === "checked" || s.state === "assessed" ? `<details class="receipt"><summary>Verifier's receipt</summary><p>The verifier compared these names with documents and published <code>${short(s.receipt!.hash)}</code>, a hash of the names and a salt. Only ${esc(s.name)} gets the salt, to prove later what was checked:</p><p><code>${s.receipt!.salt}</code></p></details>` : ""}
+    ${s.state === "checked" || s.state === "assessed" ? `<details class="receipt"><summary>Verifier's receipt</summary><p>The verifier compared these names with documents and published <code>${short(s.receipt!)}</code>, a hash of the names and a salt. Only the verifier and ${esc(s.name)} have the salt. It proves later what was checked, and it accounts for the unused boxes, so no other name can hide in them:</p><p><code>${s.salt}</code></p></details>` : ""}
   </div>`;
 }
 
@@ -428,7 +471,7 @@ const narrow = matchMedia("(max-width: 820px)");
 
 /** The line next to "Ask". */
 function heard() {
-  if (spot === "ask" && busy) return `${esc(busy)}<span class="dots" aria-hidden="true"></span>`;
+  if (spot === "ask" && busy) return `${esc(busy)}<span class="dots" aria-hidden="true"></span>${quiet() ? " The network is not answering. Still trying." : ""}`;
   if (spot === "ask" && halt) return `<strong>${esc(halt.title)}</strong> ${esc(halt.text)}`;
   if (!reports.length) return "There is nothing to ask for until the five suppliers are sealed and checked.";
   if (!readings) return "";
@@ -507,6 +550,7 @@ function render() {
   // A button that did its job can be gone. Keep the keyboard at the main action instead of the top of the page.
   if (held && !held.isConnected) $(".acts button")?.focus({ preventScroll: true });
   document.body.toggleAttribute("data-busy", !!busy);
+  remember();
   edges();
 }
 

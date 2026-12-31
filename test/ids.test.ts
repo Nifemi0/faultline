@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { encodeAbiParameters, keccak256 } from "viem";
-import { canonicalize, evidenceHash, filler, newSalt, slotsFor, toId } from "../lib/ids.js";
+import { canonicalize, checkSlots, evidenceHash, filler, newSalt, slotsFor, toId } from "../lib/ids.js";
 import { odds } from "../lib/odds.js";
 import { COUNTRIES, PROVIDERS, REGIONS } from "../lib/regions.js";
 
@@ -52,19 +52,40 @@ describe("cloud regions and ports", () => {
 });
 
 describe("slots", () => {
-  it("pads to four with random values and removes duplicates", () => {
-    const x = slotsFor(["port:NLRTM", "port:nl rtm"], A);
+  const whose = { pool: A, supplier: B, salt: `0x${"5a".repeat(32)}` };
+  it("pads to four with fillers and removes duplicates", () => {
+    const x = slotsFor(["port:NLRTM", "port:nl rtm"], whose);
     assert.equal(x.length, 4);
     assert.equal(new Set(x).size, 4);
     assert.equal(x.filter((id: bigint) => id === toId("port:NLRTM", A)).length, 1);
-    assert.notEqual(filler(), filler());
-    assert.throws(() => slotsFor(["port:nlrtm", "port:defra", "port:sgsin", "port:jpyok", "port:nglos"], A), /At most 4/);
+    assert.throws(() => slotsFor(["port:nlrtm", "port:defra", "port:sgsin", "port:jpyok", "port:nglos"], whose), /At most 4/);
+  });
+  it("makes fillers that differ by slot, supplier, pool and salt, and none without a proper salt", () => {
+    const all = [filler(whose, 0), filler(whose, 1), filler({ ...whose, supplier: A }, 0), filler({ ...whose, pool: B }, 0), filler({ ...whose, salt: newSalt() }, 0)];
+    assert.equal(new Set(all).size, 5);
+    assert.equal(filler(whose, 0), filler({ ...whose }, 0), "the verifier gets the same number");
+    for (const salt of [undefined, "", "0x1234", `0x${"0".repeat(64)}`]) assert.throws(() => slotsFor([], { ...whose, salt } as any), /random 32-byte salt/);
   });
   it("puts a real name in every position equally often", () => {
     const [id, at] = [toId("port:NLRTM", A), [0, 0, 0, 0]];
-    for (let n = 0; n < 4000; n++) at[slotsFor(["port:NLRTM"], A).indexOf(id)]++;
+    for (let n = 0; n < 4000; n++) at[slotsFor(["port:NLRTM"], whose).indexOf(id)]++;
     // 1000 each, give or take 27. Six times that is one false alarm in a hundred million runs.
     for (const n of at) assert.ok(Math.abs(n - 1000) < 165, `positions ${at}`);
+  });
+  it("lets the verifier explain every number, or say what is wrong", () => {
+    const names = ["port:NLRTM", "cloud:aws/us-east-1"], good = slotsFor(names, whose), swap = (from: bigint, to: bigint) => good.map((x: bigint) => (x === from ? to : x));
+    const fine = { ok: true, missing: [], unexplained: 0 };
+    assert.deepEqual(checkSlots(good, names, whose), fine);
+    assert.deepEqual(checkSlots(good, ["cloud:AWS / us-east-1", "port:nl rtm", "port:nlrtm"], whose), fine, "in any order and spelling");
+    assert.deepEqual(checkSlots(slotsFor([], whose), [], whose), fine, "nothing to declare");
+    const guess = toId("port:DEHAM", A);
+    assert.deepEqual(checkSlots(swap(filler(whose, 1), guess), names, whose), { ok: false, missing: [], unexplained: 1 }, "a guess among the fillers");
+    assert.deepEqual(checkSlots(swap(toId(names[0], A), guess), names, whose), { ok: false, missing: ["port:nlrtm"], unexplained: 1 }, "a name swapped for another");
+    assert.deepEqual(checkSlots(swap(filler(whose, 1), filler(whose, 2)), names, whose), { ok: false, missing: [], unexplained: 1 }, "a filler too many hides a name left out");
+    assert.deepEqual(checkSlots(swap(filler(whose, 1), filler(whose, 0)), names, whose), { ok: false, missing: [], unexplained: 1 }, "the same filler twice");
+    assert.equal(checkSlots(good, names, { ...whose, salt: newSalt() }).ok, false, "a salt the verifier did not give");
+    assert.equal(checkSlots(good.slice(0, 3), names, whose).ok, false);
+    assert.equal(checkSlots([...good, guess], names, whose).ok, false);
   });
 });
 

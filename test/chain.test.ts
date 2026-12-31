@@ -6,8 +6,8 @@ import { text } from "node:stream/consumers";
 import { after, before, describe, it } from "node:test";
 import { network } from "hardhat";
 import { encodeFunctionData, keccak256, parseAbi, type Hex } from "viem";
-import { canonicalize, evidenceHash, newSalt, rosterHashOf, slotsFor, toId } from "../lib/ids.js";
-import { DRILLS, POOL_MONEY, TICKET, connect } from "../web/chain";
+import { canonicalize, checkSlots, evidenceHash, newSalt, rosterHashOf, slotsFor } from "../lib/ids.js";
+import { Setup, DRILLS, POOL_MONEY, TICKET, connect } from "../web/chain";
 import { sendOnce } from "../web/send";
 
 describe("the page's chain client", () => {
@@ -41,14 +41,15 @@ describe("the page's chain client", () => {
     const roster = await c.read("rosterHash");
     assert.equal(roster, rosterHashOf({ chainId: c.chainId, pool: c.address, members: people.map((p) => p.who.address) }));
     for (const { who, deps } of people) {
-      const e = await c.encrypt(who, [...slotsFor(deps, c.address), TICKET].map((value) => ({ type: "euint64", value })));
+      const whose = { pool: c.address, supplier: who.address, salt: newSalt() };
+      const e = await c.encrypt(who, [...slotsFor(deps, whose), TICKET].map((value) => ({ type: "euint64", value })));
       const [a, b, d, f, q] = e.encryptedValues;
       await c.write(who, "submit", [[a, b, d, f], q, e.inputProof, roster]);
       await c.write(who, "openToVerifier");
       const names = deps.map(canonicalize);
       const opened = await c.decrypt(c.verifier, await c.read("idHandles", [who.address]));
-      assert.ok(names.every((n) => opened.includes(toId(n, c.address))));
-      await c.write(c.verifier, "attest", [who.address, evidenceHash({ chainId: c.chainId, pool: c.address, supplier: who.address, salt: newSalt(), names })]);
+      assert.deepEqual(checkSlots(opened, deps, whose), { ok: true, missing: [], unexplained: 0 });
+      await c.write(c.verifier, "attest", [who.address, evidenceHash({ chainId: c.chainId, ...whose, names })]);
     }
     while (Number(await c.read("assessed")) < 6) await c.write(c.lender, "assessNext");
     await c.write(c.lender, "settle");
@@ -57,6 +58,14 @@ describe("the page's chain client", () => {
     assert.deepEqual(held, [TICKET, TICKET, TICKET, TICKET, 0n, TICKET]);
     await assert.rejects(c.write(c.verifier, "report"), /NotLender/, "a refusal has a name");
     await assert.rejects(c.decryptOnce(c.lender, [await c.read("advanceHandle", [people[0].who.address])]));
+  });
+
+  it("refuses settings it cannot work with, in plain words, before it sends anything", async () => {
+    const said = async (d: any) => connect(d).then(() => "connected", (e) => (e instanceof Setup ? `${e.title} ${e.message}` : `raw: ${e.message}`));
+    assert.match(await said({ chainId: 97, rpc, mnemonic: "test test test test test test test test test test test junk" }), /wrong network\. It needs BNB Chain's test network, .* leads to a local test chain\. Nothing was sent/);
+    for (const mnemonic of [undefined, "", "not a phrase"]) assert.match(await said({ chainId: 97, rpc, mnemonic }), /not set up properly\. The secret phrase .* Nothing was sent/);
+    for (const d of [undefined, {}, { chainId: 56, rpc }, { chainId: "97", rpc }]) assert.match(await said(d), /settings name a network that this demo does not know/);
+    for (const bad of [undefined, "", "127.0.0.1:4245", 5]) assert.match(await said({ chainId: 31337, rpc: bad }), /no proper address/);
   });
 
   it("sends nothing twice when every answer is lost and the count of transactions is out of date", async () => {

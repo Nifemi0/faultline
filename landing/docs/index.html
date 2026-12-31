@@ -33,7 +33,7 @@
   <p>Start with the first two sections if you are new here. The rest is for people who want to check the details or run it. The code is on <a href="https://github.com/Nifemi0/faultline">GitHub</a>.</p>
 </header>
 <div class="body">
-<details class="toc" id="toc" open><summary>On this page</summary><nav aria-label="On this page"><ol><li><a href="#what">What it is</a></li><li><a href="#steps">How it works</a></li><li><a href="#limit">The limit</a></li><li><a href="#demo">Use the demo</a></li><li><a href="#reads">Who can read what</a></li><li><a href="#encryption">Where encryption is used</a></li><li><a href="#contracts">Contracts and addresses</a></li><li><a href="#calls">Contract calls</a></li><li><a href="#names">Naming a dependency</a></li><li><a href="#limits">Known limits</a></li><li><a href="#run">Run it yourself</a></li></ol></nav></details>
+<details class="toc" id="toc" open><summary>On this page</summary><nav aria-label="On this page"><ol><li><a href="#what">What it is</a></li><li><a href="#steps">How it works</a></li><li><a href="#limit">The limit</a></li><li><a href="#demo">Use the demo</a></li><li><a href="#reads">Who can read what</a></li><li><a href="#encryption">Where encryption is used</a></li><li><a href="#contracts">Contracts and addresses</a></li><li><a href="#calls">Contract calls</a></li><li><a href="#integrate">Integrate it</a></li><li><a href="#names">Naming a dependency</a></li><li><a href="#limits">Known limits</a></li><li><a href="#run">Run it yourself</a></li></ol></nav></details>
 <main>
 
 <section id="what"><h2>What it is</h2>
@@ -51,8 +51,8 @@
 <section id="steps"><h2>How it works</h2>
 <ol class="flow">
 <li><h3>The group forms</h3><p>The lender proposes suppliers and the verifier admits them. Neither can add one alone. Every member agrees to the exact member list.</p></li>
-<li><h3>Lists are sealed</h3><p>Each supplier encrypts four names, in random order, and the amount it wants. This happens on its own device, before anything is sent.</p></li>
-<li><h3>The verifier checks</h3><p>Each supplier opens its names to the verifier, who compares them with documents and records a fingerprint of what it saw. Nobody moves on until everybody has been checked.</p></li>
+<li><h3>Lists are sealed</h3><p>The verifier gives each supplier a private code. The supplier encrypts four entries, in random order, and the amount it wants. Entries it doesn't need are filled with numbers made from that code. This happens on its own device, before anything is sent.</p></li>
+<li><h3>The verifier checks</h3><p>Each supplier opens its names to the verifier, who compares them with documents. Every entry must be a name on paper or a filler that the code explains, so nobody can hide a guess about someone else. The verifier then records a fingerprint of what it saw. Nobody moves on until everybody has been checked.</p></li>
 <li><h3>The contract compares</h3><p>It looks for matches between the sealed lists, one supplier after another. A supplier that would push a shared name over the limit is offered zero. Only that supplier can read its offer.</p></li>
 <li><h3>The lender runs a drill</h3><p>It picks a sealed box and asks what happens if that name fails. It learns how many suppliers fall and how much money goes with them. It never learns the name.</p></li>
 <li><h3>Everyone is paid</h3><p>All offers are set aside in one step. Then each supplier collects its own, including those with zero. The lender's own balance only shows it the total.</p></li>
@@ -104,13 +104,93 @@
 <table class="stack"><thead><tr><th scope="col">Contract</th><th scope="col">Address on BSC testnet</th></tr></thead><tbody><tr><th scope="row">Faultline, a finished example pool</th><td data-l="Address on BSC testnet"><a class="addr" href="https://testnet.bscscan.com/address/0xf736e10ef2c0aaca11f76a6df9c9d5389f43a632">0xf736e10ef2c0aaca11f76a6df9c9d5389f43a632</a></td></tr><tr><th scope="row">cUSDCMock, the confidential test dollar</th><td data-l="Address on BSC testnet"><a class="addr" href="https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78">0xbD875FBC6048461f703691793049Da082CeF9e78</a></td></tr><tr><th scope="row">Zama: access list</th><td data-l="Address on BSC testnet"><a class="addr" href="https://testnet.bscscan.com/address/0x9Adac873Ae2f737AF011f0778305Cff0B220ac36">0x9Adac873Ae2f737AF011f0778305Cff0B220ac36</a></td></tr><tr><th scope="row">Zama: executor, runs the encrypted sums</th><td data-l="Address on BSC testnet"><a class="addr" href="https://testnet.bscscan.com/address/0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08">0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08</a></td></tr><tr><th scope="row">Zama: key network check</th><td data-l="Address on BSC testnet"><a class="addr" href="https://testnet.bscscan.com/address/0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB">0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB</a></td></tr><tr><th scope="row">Zama: input check</th><td data-l="Address on BSC testnet"><a class="addr" href="https://testnet.bscscan.com/address/0xDd378841F0125656b97818d9d371e1027Df4c424">0xDd378841F0125656b97818d9d371e1027Df4c424</a></td></tr></tbody></table>
 <p>The example pool holds a complete run from 26 December 2026. The demo doesn't use it: each visit opens a new pool. The source is not verified on the explorer yet. Our own check found that the code on chain matches <code>Faultline.sol</code>, apart from the values set when a pool is created.</p>
 <p>Some rules are fixed in the code, for every pool:</p>
-<table class="stack"><thead><tr><th scope="col">Rule</th><th scope="col">Value</th></tr></thead><tbody><tr><th scope="row">Suppliers in a pool</th><td data-l="Value">5 to 8</td></tr><tr><th scope="row">Entries on each list</th><td data-l="Value">Always 4. Unused ones hold random numbers</td></tr><tr><th scope="row">Drills</th><td data-l="Value">3 at most, for the life of the pool</td></tr><tr><th scope="row">Smallest group a figure is shown for</th><td data-l="Value">3 suppliers</td></tr><tr><th scope="row">Repayments reach the lender</th><td data-l="Value">When 3 suppliers have paid back, or 30 days after the last one joined</td></tr><tr><th scope="row">Money nobody collects</th><td data-l="Value">The lender can send it back after 90 days</td></tr></tbody></table>
+<table class="stack"><thead><tr><th scope="col">Rule</th><th scope="col">Value</th></tr></thead><tbody><tr><th scope="row">Suppliers in a pool</th><td data-l="Value">5 to 8</td></tr><tr><th scope="row">Entries on each list</th><td data-l="Value">Always 4. Unused ones hold filler numbers that only the verifier and that supplier can recognise</td></tr><tr><th scope="row">Drills</th><td data-l="Value">3 at most, for the life of the pool</td></tr><tr><th scope="row">Smallest group a figure is shown for</th><td data-l="Value">3 suppliers</td></tr><tr><th scope="row">Repayments reach the lender</th><td data-l="Value">When 3 suppliers have paid back, or 30 days after the last one joined</td></tr><tr><th scope="row">Money nobody collects</th><td data-l="Value">The lender can send it back after 90 days</td></tr></tbody></table>
 </section>
 
 <section id="calls"><h2>Contract calls</h2>
 <table class="stack"><thead><tr><th scope="col">Who</th><th scope="col">Can call</th></tr></thead><tbody><tr><th scope="row">Lender</th><td data-l="Can call"><code>nominate</code>, <code>withdrawNomination</code>, <code>drill</code>, <code>report</code>, <code>fund</code>, <code>withdraw</code>, <code>lapse</code></td></tr><tr><th scope="row">Verifier</th><td data-l="Can call"><code>admit</code>, <code>attest</code></td></tr><tr><th scope="row">Lender or verifier</th><td data-l="Can call"><code>remove</code>, <code>removeLast</code>, only for a member that has not been checked against the limit yet</td></tr><tr><th scope="row">Supplier</th><td data-l="Can call"><code>consent</code>, <code>submit</code>, <code>openToVerifier</code>, <code>claim</code>, <code>repay</code></td></tr><tr><th scope="row">Anyone</th><td data-l="Can call"><code>assessNext</code>, <code>settle</code>, <code>releaseRepayments</code></td></tr></tbody></table>
 <p>The usual order is <code>nominate</code>, <code>admit</code>, <code>submit</code>, <code>openToVerifier</code>, <code>attest</code>, <code>assessNext</code>, then <code>drill</code>, <code>report</code> and <code>settle</code>, then <code>claim</code>, <code>repay</code> and <code>releaseRepayments</code>.</p>
 <p>The verifier, the token and the limit are set when the pool is created and can't be changed. The number of drills can only go down.</p>
+</section>
+
+<section id="integrate"><h2>Integrate it</h2>
+<p>To use a pool from your own app, you need three things from this project. There is no package to install yet, so copy them. You also need <code>viem</code> and <code>@fhevm/sdk</code> from npm.</p>
+<ul class="plain-list">
+<li><strong><a href="Faultline.abi.json" download>Faultline.abi.json</a></strong>, the contract's interface: every call, event and error.</li>
+<li><strong><a href="https://github.com/Nifemi0/faultline/blob/main/lib/ids.js">lib/ids.js</a> and <a href="https://github.com/Nifemi0/faultline/blob/main/lib/regions.js">lib/regions.js</a></strong>, which turn names into numbers and check them. They need only <code>viem</code>.</li>
+<li><strong><a href="https://github.com/Nifemi0/faultline/blob/main/examples/integrate.mjs">examples/integrate.mjs</a></strong>, a complete small app with a separate key for each party. The code below comes from it.</li>
+</ul>
+<p>To see it work, follow <a href="#run">Run it yourself</a> up to <code>npm run demo</code>. Then, in a second terminal:</p>
+<div class="code"><pre tabindex="0"><code>node examples/integrate.mjs</code></pre><button class="plain copy" type="button" hidden>Copy</button></div>
+<h3>Connect</h3>
+<p>This is for the local test chain. <code>LOCAL_FHEVM</code> is in <a href="https://github.com/Nifemi0/faultline/blob/main/lib/local.js">lib/local.js</a> and holds the addresses in the table further down.</p>
+<div class="code"><pre tabindex="0"><code>const chain = hardhat, transport = http(process.env.RPC ?? LOCAL_RPC);
+const pub = createPublicClient({ chain, transport, pollingInterval: 50 });
+setFhevmRuntimeConfig({});
+const fhe = createFhevmCleartextClient({ publicClient: pub, chain: LOCAL_FHEVM });
+await fhe.ready;</code></pre><button class="plain copy" type="button" hidden>Copy</button></div>
+<p>On BSC testnet, use viem's <code>bscTestnet</code> as the chain and this for the encryption:</p>
+<div class="code"><pre tabindex="0"><code>import { bscTestnet, sepolia } from "@fhevm/sdk/chains";
+import { createFhevmClient } from "@fhevm/sdk/viem";
+
+const sepoliaClient = createPublicClient({ transport: http("https://ethereum-sepolia-rpc.publicnode.com") });
+const fhe = createFhevmClient({
+  publicClient: pub, chain: bscTestnet,
+  options: { keyVerification: { chain: sepolia, client: sepoliaClient } },
+});</code></pre><button class="plain copy" type="button" hidden>Copy</button></div>
+<h3>Encrypt and read</h3>
+<p>A wallet is a viem wallet client. In a browser, make it with <code>custom(window.ethereum)</code>, so that the key stays in the person's own wallet. Reading asks for a signature, not a payment.</p>
+<div class="code"><pre tabindex="0"><code>/** Encrypts numbers for one contract and one sender. Nobody else can use the result. */
+const encrypt = (wallet, contractAddress, values) =&gt;
+  fhe.encryptValues({ values, contractAddress, userAddress: wallet.account.address });</code></pre><button class="plain copy" type="button" hidden>Copy</button></div>
+<div class="code"><pre tabindex="0"><code>/** Reads encrypted values that this wallet may read. The wallet signs a permit, which costs no gas. */
+async function decrypt(wallet, contractAddress, encryptedValues) {
+  const transportKeyPair = await fhe.generateTransportKeyPair();
+  const now = Math.min(Number((await pub.getBlock()).timestamp), Math.floor(Date.now() / 1000));
+  const signedPermit = await fhe.signLegacyDecryptionPermit({
+    contractAddresses: [contractAddress], startTimestamp: now - 60, durationSeconds: 86400, transportKeyPair,
+    signerAddress: wallet.account.address,
+    signer: { signTypedData: (data) =&gt; wallet.signTypedData({ ...data, account: wallet.account }) },
+  });
+  const read = await fhe.decryptValues({ encryptedValues, contractAddress, transportKeyPair, signedPermit });
+  return read.map((x) =&gt; x.value);
+}</code></pre><button class="plain copy" type="button" hidden>Copy</button></div>
+<h3>Supplier: submit a list</h3>
+<p>Before this, the verifier makes a random code with <code>newSalt()</code> and gives it to this supplier in private. The code fills the unused entries. <code>send</code> is a short helper in the example that sends one call and waits for it.</p>
+<div class="code"><pre tabindex="0"><code>/** The supplier encrypts its names and its request on its own device, then sends them. */
+async function submit(supplier, pool, names, amount, salt, members) {
+  const roster = rosterHashOf({ chainId: chain.id, pool, members }); // the members it was shown, not what the chain says
+  const slots = slotsFor(names, { pool, supplier: supplier.account.address, salt });
+  const sealed = await encrypt(supplier, pool, [...slots, amount].map((value) =&gt; ({ type: "euint64", value })));
+  const [a, b, c, d, request] = sealed.encryptedValues;
+  await send(supplier, pool, abi, "submit", [[a, b, c, d], request, sealed.inputProof, roster]);
+  await send(supplier, pool, abi, "openToVerifier");
+}</code></pre><button class="plain copy" type="button" hidden>Copy</button></div>
+<h3>Verifier: check it</h3>
+<p>Every one of the four numbers must be explained: as a name in the documents, or as a filler that the code accounts for. <strong>Never attest if <code>checkSlots</code> says no.</strong> A number nobody can explain may be a guess about another supplier. The contract can't do this check, because it never sees the names.</p>
+<div class="code"><pre tabindex="0"><code>/** The verifier compares what was submitted with the supplier's documents. */
+async function check(verifier, pool, supplier, namesOnPaper, salt) {
+  const handles = await pub.readContract({ address: pool, abi, functionName: "idHandles", args: [supplier] });
+  const seen = await decrypt(verifier, pool, handles);
+  const whose = { pool, supplier, salt };
+  const { ok, missing, unexplained } = checkSlots(seen, namesOnPaper, whose);
+  if (!ok) throw new Error(`Do not attest: ${missing.length} names missing, ${unexplained} numbers unexplained`);
+  const evidence = evidenceHash({ chainId: chain.id, ...whose, names: namesOnPaper });
+  await send(verifier, pool, abi, "attest", [supplier, evidence]);
+}</code></pre><button class="plain copy" type="button" hidden>Copy</button></div>
+<h3>Supplier: read the offer</h3>
+<div class="code"><pre tabindex="0"><code>/** The supplier reads its offer. The same call by anybody else is refused. */
+async function readOffer(wallet, pool, supplier) {
+  const handle = await pub.readContract({ address: pool, abi, functionName: "advanceHandle", args: [supplier] });
+  const [offer] = await decrypt(wallet, pool, [handle]);
+  return offer; // in millionths of a dollar
+}</code></pre><button class="plain copy" type="button" hidden>Copy</button></div>
+<h3>Follow what happens</h3>
+<p>The pool announces each step as an event, such as <code>Submitted</code>, <code>Attested</code>, <code>Assessed</code>, <code>Settled</code>, <code>Claimed</code> and <code>Repaid</code>. Your app can wait for those. They never hold an amount or a name.</p>
+<h3>Addresses for local testing</h3>
+<table class="stack"><thead><tr><th scope="col">What</th><th scope="col">Local address</th></tr></thead><tbody><tr><th scope="row">Chain</th><td data-l="Local address"><code class="addr">http://127.0.0.1:4245, chain ID 31337</code></td></tr><tr><th scope="row">Zama: access list</th><td data-l="Local address"><code class="addr">0x50157CFfD6bBFA2DECe204a89ec419c23ef5755D</code></td></tr><tr><th scope="row">Zama: input check</th><td data-l="Local address"><code class="addr">0x36772142b74871f255CbD7A3e89B401d3e45825f</code></td></tr><tr><th scope="row">Zama: key network check</th><td data-l="Local address"><code class="addr">0x901F8942346f7AB3a01F6D7613119Bca447Bb030</code></td></tr><tr><th scope="row">Zama: protocol settings</th><td data-l="Local address"><code class="addr">0x44aA028fd264C76BF4A8f8B4d8A5272f6AE25CAc</code></td></tr><tr><th scope="row">Zama: decryption</th><td data-l="Local address"><code class="addr">0xEaaA2FC6BC259dF015Aa7Dc8e59e0B67df622721</code></td></tr><tr><th scope="row">Zama: input verification</th><td data-l="Local address"><code class="addr">0x6189F6c0c3E40B4a3c72ec86262295D78d845297</code></td></tr></tbody></table>
+<p>The local chain has no pool or test dollar until you create them, and forgets both when it stops. The example shows how. The addresses on BSC testnet are under <a href="#contracts">Contracts and addresses</a>.</p>
+<p class="note"><strong>Keep in mind.</strong> The verifier's code must reach only that one supplier. The encryption is simulated on the local chain, so nothing is private there. And nobody outside this project has reviewed the contract, so use test money only.</p>
 </section>
 
 <section id="names"><h2>Naming a dependency</h2>
@@ -122,7 +202,7 @@
 <section id="limits"><h2>Known limits</h2>
 <ul class="plain-list">
 <li><strong>A supplier can leave something out.</strong> Encryption can't show that. The verifier can read exactly what was submitted, so it can be shown afterwards.</li>
-<li><strong>The verifier must be independent.</strong> It sees every name. Together with the lender and two planted suppliers, it could test one guess per drill.</li>
+<li><strong>The verifier must be independent.</strong> It sees every name, and the contract can't tell whether it did its check. If it lets unexplained entries through, two planted suppliers can find out whether another supplier uses a name they guessed.</li>
 <li><strong>A drill gives a little away.</strong> A figure above zero shows that the owner of that box is in the group. That is why there are three drills and no more.</li>
 <li><strong>Joining or paying back alone shows.</strong> If one supplier joins alone, the change in the totals is its amount. A repayment that nobody joins shows after 30 days.</li>
 <li><strong>Totals protect only those who keep quiet.</strong> Suppliers who tell the lender their own numbers make the others easier to work out.</li>

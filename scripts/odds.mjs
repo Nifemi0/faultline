@@ -1,7 +1,7 @@
 // How much do a pool's few drills give away? Prints the exact odds for a lender that plays perfectly, then
 // checks the row for three drills by playing it out on slots made by the real slotsFor().
 //   npm run odds            TRIALS=200000 npm run odds
-import { slotsFor, toId } from "../lib/ids.js";
+import { newSalt, slotsFor, toId } from "../lib/ids.js";
 import { odds } from "../lib/odds.js";
 
 const TRIALS = Number(process.env.TRIALS ?? 20_000);
@@ -14,7 +14,7 @@ const pct = (x) => `${(100 * x).toFixed(1)}%`.padStart(8);
 /** One pool: a random group, slots as suppliers really submit them, and the lender's best play. */
 function play({ groups, best, beliefs, HIT, start }, n, drills, goal) {
   const group = groups[Math.floor(Math.random() * groups.length)];
-  const slots = start.map((_, i) => slotsFor(group.includes(i) ? [SHARED] : [], POOL));
+  const slots = start.map((_, i) => slotsFor(group.includes(i) ? [SHARED] : [], { pool: POOL, supplier: POOL, salt: newSalt() }));
   let state = start;
   for (let left = drills; left > 0; left--) {
     const { drill } = best(state, left);

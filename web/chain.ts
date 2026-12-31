@@ -3,11 +3,12 @@
 import { createPublicClient, createWalletClient, encodeDeployData, encodeFunctionData, http, parseAbi, type Hex } from "viem";
 import { mnemonicToAccount, type HDAccount } from "viem/accounts";
 import { bscTestnet as bscTestnetViem, hardhat, sepolia as sepoliaViem } from "viem/chains";
-import { bscTestnet, defineFhevmChain, sepolia } from "@fhevm/sdk/chains";
+import { bscTestnet, sepolia } from "@fhevm/sdk/chains";
 import { createFhevmClient, setFhevmRuntimeConfig } from "@fhevm/sdk/viem";
 import { createFhevmCleartextClient } from "@fhevm/sdk/viem/cleartext";
 import pool from "../artifacts/contracts/Faultline.sol/Faultline.json";
 import mock from "../artifacts/contracts/mocks/MockCUSDC.sol/MockCUSDC.json";
+import { LOCAL_FHEVM, TESTNET_TOKENS } from "../lib/local.js";
 import { sendOnce } from "./send";
 
 export type Deployment = { chainId: 31337 | 97; rpc: string; mnemonic?: string };
@@ -17,30 +18,8 @@ type Value = { type: "euint64" | "euint8"; value: bigint };
 // Hardhat's public development phrase. It controls nothing outside a local chain.
 const DEV = "test test test test test test test test test test test junk";
 
-const LOCAL = defineFhevmChain({
-  id: 31337,
-  fhevm: {
-    contracts: {
-      acl: { address: "0x50157CFfD6bBFA2DECe204a89ec419c23ef5755D" },
-      inputVerifier: { address: "0x36772142b74871f255CbD7A3e89B401d3e45825f" },
-      kmsVerifier: { address: "0x901F8942346f7AB3a01F6D7613119Bca447Bb030" },
-      protocolConfig: { address: "0x44aA028fd264C76BF4A8f8B4d8A5272f6AE25CAc" },
-    },
-    relayerUrl: "http://127.0.0.1:4245", // required by the type, never contacted in mock mode
-    gateway: {
-      id: 100733346448153,
-      contracts: {
-        decryption: { address: "0xEaaA2FC6BC259dF015Aa7Dc8e59e0B67df622721" },
-        inputVerification: { address: "0x6189F6c0c3E40B4a3c72ec86262295D78d845297" },
-      },
-    },
-  },
-});
-
 const SEPOLIA = "https://ethereum-sepolia-rpc.publicnode.com";
-// Zama's official test tokens on BSC testnet, from zama-ai/protocol-registry.
-const CUSDC = "0xbD875FBC6048461f703691793049Da082CeF9e78" as const;
-const USDC = "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC" as const;
+const { cUSDC: CUSDC, USDC } = TESTNET_TOKENS as Record<string, Hex>;
 const TOKENS = parseAbi(["function mint(address to, uint256 amount)", "function approve(address spender, uint256 amount) returns (bool)", "function wrap(address to, uint256 amount)"]);
 
 export const CAP = 200_000_000000n;
@@ -49,15 +28,33 @@ export const POOL_MONEY = 1_000_000_000000n;
 /** The most the contract allows (MAX_DRILLS). A pool never gets more, and they do not refill. */
 export const DRILLS = 3n;
 
+/** The page cannot work with the settings it was given. The text is for whoever opened the page. */
+export class Setup extends Error { title: string; constructor(title: string, text: string) { super(text); this.title = title; } }
+const BAD = "This copy of the demo is not set up properly.", FIX = "Nothing was sent. Only the person who runs this page can fix it.";
+const NETWORKS: Record<number, string> = { 1: "Ethereum's main network", 56: "BNB Chain's main network", 97: "BNB Chain's test network", 31337: "a local test chain", 11155111: "Ethereum's test network" };
+const network = (id: number) => NETWORKS[id] ?? `an unknown network (number ${id})`;
+
+let asked = 0;
+/** For how many milliseconds the network has left our questions without any answer. */
+export const silence = () => (asked ? Date.now() - asked : 0);
+
 export async function connect(d: Deployment) {
+  if (d?.chainId !== 31337 && d?.chainId !== 97) throw new Setup(BAD, `Its settings name a network that this demo does not know. ${FIX}`);
+  if (!/^https?:\/\/[^\s/]/.test(d.rpc)) throw new Setup(BAD, `Its settings hold no proper address for the network. ${FIX}`);
+  let accounts: HDAccount[];
+  try {
+    if (d.chainId === 97 && !d.mnemonic) throw 0;
+    accounts = Array.from({ length: 9 }, (_, i) => mnemonicToAccount(d.mnemonic ?? DEV, { addressIndex: i }));
+  } catch { throw new Setup(BAD, `The secret phrase for its test accounts is missing or has a mistake in it. ${FIX}`); }
   const isMock = d.chainId === 31337;
   const chain = isMock ? { ...hardhat, rpcUrls: { default: { http: [d.rpc] } } } : { ...bscTestnetViem, fees: { maxPriorityFeePerGas: 100_000_000n }, rpcUrls: { default: { http: [d.rpc] } } }; // the network refuses a smaller tip
-  const transport = http(d.rpc);
+  const transport = http(d.rpc, { onFetchRequest: () => { asked ||= Date.now(); }, onFetchResponse: () => { asked = 0; } });
   const pub = createPublicClient({ chain, transport, pollingInterval: isMock ? 60 : 1500 });
-  await pub.getChainId();
+  const there = await pub.getChainId();
+  if (there !== d.chainId) throw new Setup("This page reached the wrong network.", `It needs ${network(d.chainId)}, but the address in its settings leads to ${network(there)}. ${FIX}`);
   setFhevmRuntimeConfig({});
   const fhe: any = isMock
-    ? createFhevmCleartextClient({ publicClient: pub as any, chain: LOCAL })
+    ? createFhevmCleartextClient({ publicClient: pub as any, chain: LOCAL_FHEVM as any })
     : createFhevmClient({
       publicClient: pub as any, chain: bscTestnet,
       // Zama records its public key on Ethereum, so the SDK checks the key it downloads against Sepolia.
@@ -65,8 +62,6 @@ export async function connect(d: Deployment) {
     });
   await fhe.ready;
 
-  if (!isMock && !d.mnemonic) throw new Error("deployment.json needs a throwaway testnet mnemonic for the demo accounts");
-  const accounts = Array.from({ length: 9 }, (_, i) => mnemonicToAccount(d.mnemonic ?? DEV, { addressIndex: i }));
   const wallet = (a: HDAccount) => createWalletClient({ account: a, chain, transport });
   const log: Tx[] = [];
   const names = new Map<string, string>();
@@ -134,8 +129,14 @@ export async function connect(d: Deployment) {
   const api = {
     isMock, chainId: d.chainId, accounts, names, log, lender, verifier, pub,
     get address() { return address; },
+    get token() { return token; },
     /** Carry on with a pool that is already deployed. */
-    use(at: Hex) { address = at; },
+    use(at: Hex, coin = token) { address = at; token = coin; },
+    /** Whether an earlier visit's pool is still there. A local chain forgets everything when it stops. */
+    async holds(at: Hex) {
+      for (let n = 1; n < 4; n++) { if (await pub.getCode({ address: at })) return true; await pause(isMock ? 0 : n); }
+      return false;
+    },
 
     /** Visitors share these accounts, and every visit uses up a little of their gas money. The lender tops up
      *  the verifier and the suppliers when one has too little for a whole story. Returns how many it topped up,

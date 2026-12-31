@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { encodeAbiParameters, keccak256, stringToHex, zeroHash } from "viem";
-import { canonicalize, evidenceHash, newSalt, slotsFor } from "../lib/ids.js";
+import { canonicalize, checkSlots, evidenceHash, newSalt, slotsFor, toId } from "../lib/ids.js";
 import { CAP, DAY, T, only, reverts, world, type Pool } from "../lib/world.js";
 
 const w = await world();
@@ -129,29 +129,58 @@ describe("closed: one repayment from figures taken before and after a release", 
   });
 });
 
-describe("closed: testing a guess with false names", () => {
-  for (const used of [true, false])
-    it(`tells two suppliers without documents nothing, with the lender's help or not (a real user is ${used ? "present" : "absent"})`, async () => {
-      const p = await w.pool();
-      const plants = [s[0], s[4]];
-      const list = [only(Z), only(), used ? only(Z) : only(), only(), only(Z)].map((ids, i) => ({ ids, requested: i === 2 ? M : CAP / 2n }));
-      for (let i = 0; i < 5; i++) await p.admit(s[i]);
-      for (let i = 0; i < 5; i++) await p.submit(s[i], list[i].ids, list[i].requested);
-      for (const i of [1, 2, 3]) await p.verify(s[i]);
-      await reverts(p.c.write.assessNext(p.as(s[4])), "EvidenceMissing(address)");
-      // Without evidence nothing is computed. To get evidence they must open their slots, and an honest
-      // verifier then sees a name that no document supports.
-      for (const x of plants) {
-        await p.c.write.openToVerifier(p.as(x));
-        const opened = await Promise.all((await p.c.read.idHandles([at(x)])).map((h: any) => p.u64(h, verifier)));
-        assert.ok(opened.includes(Z));
-        await reverts(p.c.write.assessNext(p.as(s[4])), "EvidenceMissing(address)");
-        assert.equal(BigInt(await p.c.read.advanceHandle([at(x)])), 0n, "there is no result to read");
+describe("closed: a guess hidden among the unused slots", () => {
+  // Suppliers 1 and 2 are plants with genuine documents. Each hides a guess about supplier 0 in a slot that
+  // should hold a filler. The verifier is honest. It sees four numbers and has to decide.
+  const GUESS = "gln:4012345000009";
+  type Check = (seen: bigint[], names: string[], whose: any) => boolean;
+  const present: Check = (seen, names, whose) => names.every((n) => seen.includes(toId(n, whose.pool))); // the check until 31 December 2026
+  const explained: Check = (seen, names, whose) => checkSlots(seen, names, whose).ok; // the check now
+  async function attempt(check: Check, used: boolean, ask: bigint) {
+    const p = await w.pool(), slots: bigint[][] = [], refused: number[] = [];
+    const papers = [used ? [GUESS, "port:nlrtm"] : ["port:nlrtm"], ["cloud:aws/us-east-1"], ["port:deham"], ["port:sgsin"], ["cloud:hetzner/fsn1"]];
+    const whose = papers.map((_, i) => ({ pool: p.c.address, supplier: at(s[i]), salt: newSalt() }));
+    for (let i = 0; i < 5; i++) await p.admit(s[i]);
+    for (let i = 0; i < 5; i++) {
+      const ids = slotsFor(papers[i], whose[i]), real = papers[i].map((n) => toId(n, p.c.address));
+      if (i === 1 || i === 2) ids[ids.findIndex((x: bigint) => !real.includes(x))] = toId(GUESS, p.c.address);
+      slots.push(ids);
+      await p.submit(s[i], ids, ask);
+    }
+    for (let i = 0; i < 5; i++) {
+      await p.c.write.openToVerifier(p.as(s[i]));
+      const seen = await Promise.all((await p.c.read.idHandles([at(s[i])])).map((h: any) => p.u64(h, verifier)));
+      if (!check(seen, papers[i], whose[i])) { refused.push(i); continue; }
+      await p.c.write.attest([at(s[i]), evidenceHash({ chainId: 31337, ...whose[i], names: papers[i] })], p.as(verifier));
+    }
+    return { p, refused, slot: 4 + slots[1].indexOf(toId(GUESS, p.c.address)) };
+  }
+
+  it("worked with the old check: one drill, or the two plants alone, told whether the guess was right", async () => {
+    const byDrill = [], alone = [];
+    for (const used of [true, false]) {
+      const a = await attempt(present, used, T / 4n);
+      await a.p.assess();
+      byDrill.push((await a.p.drill(a.slot)).collapsed);
+      const b = await attempt(present, used, T);
+      await b.p.assess(s[8]);
+      alone.push((await b.p.mine(s[2])).advance);
+    }
+    assert.deepEqual(byDrill, [3n, 0n], "the lender drills the hidden guess");
+    assert.deepEqual(alone, [0n, T], "without the lender: the second plant is refused only if the guess is right");
+  });
+  for (const [how, ask] of [["with a drill by the lender", T / 4n], ["by the two plants alone", T]] as const)
+    it(`is refused now, ${how}, and leaves nothing to read whether the guess is right or wrong`, async () => {
+      for (const used of [true, false]) {
+        const { p, refused, slot } = await attempt(explained, used, ask);
+        assert.deepEqual(refused, [1, 2], "both plants, and nobody else");
+        for (const x of [lender, s[1], s[2], s[8]]) await reverts(p.c.write.assessNext(p.as(x)), "EvidenceMissing(address)");
+        for (const x of [s[1], s[2]]) assert.equal(BigInt(await p.c.read.advanceHandle([at(x)])), 0n, "there is no result to read");
+        const e = await p.enc(lender, [{ type: "euint8", value: BigInt(slot) }]);
+        await reverts(p.c.write.drill([e.encryptedValues[0], e.inputProof]), "AssessmentPending");
+        for (const x of [s[1], s[2]]) await p.c.write.remove([at(x)], p.as(verifier));
+        await reverts(p.c.write.assessNext(), "CohortTooSmall");
       }
-      const e = await p.enc(lender, [{ type: "euint8", value: 0n }]);
-      await reverts(p.c.write.drill([e.encryptedValues[0], e.inputProof]), "AssessmentPending");
-      for (const x of plants) await p.c.write.remove([at(x)], p.as(verifier));
-      await reverts(p.c.write.assessNext(), "CohortTooSmall");
     });
 });
 
@@ -199,7 +228,7 @@ describe("closed: other findings", () => {
     await reverts(w.pool({ budget: 4n }), "BadDrillBudget");
     const p = await w.pool();
     const names = ["port:nlrtm", "cloud:aws/us-east-1"];
-    await p.join(Array.from({ length: 5 }, () => ({ ids: slotsFor(names, p.c.address), requested: T / 4n })));
+    await p.join(Array.from({ length: 5 }, () => ({ ids: slotsFor(names, { pool: p.c.address, supplier: at(s[0]), salt: newSalt() }), requested: T / 4n })));
     for (let i = 0; i < 3; i++) await p.drill(i * 4);
     const e = await p.enc(lender, [{ type: "euint8", value: 12n }]);
     await reverts(p.c.write.drill([e.encryptedValues[0], e.inputProof]), "DrillBudgetSpent");
@@ -224,7 +253,7 @@ describe("closed: other findings", () => {
 });
 
 describe("still open, and said so in the README", () => {
-  it("OPEN: a verifier that vouches for false names lets two planted suppliers test a guess", async () => {
+  it("OPEN: a verifier that vouches for numbers it cannot explain lets two planted suppliers test a guess", async () => {
     const p = await w.pool();
     await p.join([only(Z), only(), only(), only(Z), only(Z)].map((ids) => ({ ids, requested: 0n }))); // 4 and 5 are plants
     assert.equal((await p.drill(12)).collapsed, 3n, "three less two plants is one real user of Z");

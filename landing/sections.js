@@ -2,7 +2,7 @@
 import { calm } from "./stage.js";
 
 const pane = document.getElementById("pane"), [bare, sealed] = pane.children, answer = document.getElementById("answer");
-const LIST = [["the factory", "gln:4012345000009"], ["the port", "port:nlrtm"], ["unused", "a random number"], ["unused", "a random number"]];
+const LIST = [["the factory", "gln:4012345000009"], ["the port", "port:nlrtm"], ["unused", "a filler number"], ["unused", "a filler number"]];
 const VIEWS = {
   own: [0, "Harbor can. It reads its own four lines, and nobody else's."],
   lender: [1, "Not the lender. It only learns how many suppliers would fall, and how much money with them."],

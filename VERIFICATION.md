@@ -1,6 +1,6 @@
 # Verification
 
-What was tested, how, and what was not. Checked between 24 and 30 December 2026. "Search extract" means that the page itself could not be opened and only quoted extracts in search results were read. Those are weaker than reading the page.
+What was tested, how, and what was not. Checked between 24 and 31 December 2026. "Search extract" means that the page itself could not be opened and only quoted extracts in search results were read. Those are weaker than reading the page.
 
 ## The present contract, 25 December 2026
 
@@ -55,7 +55,7 @@ Mock gas includes the plaintext arithmetic, so it is not an estimate of real gas
 |---|---|---|
 | The evidence hash was unsalted, so names could be found by hashing guesses | Salted with 32 random bytes and bound to chain, pool and supplier | 7,200 guesses, with the right names among them, find nothing |
 | The lender could read each advance and repayment from its own balance | The balance moves only by the total of a settlement or of a batch of repayments | 492 lender transactions around five collections learn the total only |
-| Two suppliers could test guesses about the others, without documents | Nobody is assessed or drilled before the verifier has checked everybody | Same attack, same answer with and without a real user |
+| Two suppliers could test guesses about the others, without documents | Nobody is assessed or drilled before the verifier has checked everybody. This was not enough until 31 December, see [below](#a-guess-among-the-fillers-31-december-2026) | Both forms of the attack are refused, with and without a real user |
 | Twelve drills on unshuffled slots gave the exact group | Three drills at most, slots always shuffled | `npm run odds`: the exact group is certain 0.2% of the time. Twelve drills, even on shuffled slots: 71.9% |
 | The worst dependency in the report could be a single supplier | Peaks only count dependencies with three suppliers or more | Report reads zero for a group of two |
 | That figure never fell | Still true. It is named `peakLoss`, and the page and README say it is a peak | |
@@ -70,6 +70,26 @@ Found while fixing, and closed too:
 - A drill or a peak from before a release of repayments, compared with one from after, gave the part of the batch that came from one group. The first release now ends the drills and freezes the peak.
 - Money a supplier never collected would have been locked for good. The lender can send it back after 90 days (`lapse`).
 - One member that failed verification would have made everybody after it start over. `remove(address)` lets go of any member that has not been assessed.
+
+### A guess among the fillers, 31 December 2026
+
+A stress test found that the row about guesses above was wrong. Unused slots held random numbers, and the verifier's check on the page and in `live.ts` only asked whether every name in the documents was among the four numbers. So a planted supplier with genuine documents could put a guess about somebody else in an unused slot and pass an honest verifier. The earlier test assumed that the verifier would notice.
+
+| | Old check, guess right | Old check, guess wrong | Now |
+|---|---|---|---|
+| Two plants and a drill by the lender | reads 3 | reads 0 | both plants refused, nothing computed |
+| Two plants alone, no lender, no drill | second plant refused | second plant paid in full | both plants refused, nothing computed |
+
+Fillers now come from a salt that the verifier gives each supplier, and `checkSlots` accepts a list only if every number is explained. The contract did not change, so pools on BSC testnet need no replacement, but lists that were sealed before keep the weakness. The contract cannot tell whether a verifier did this check.
+
+Other checks that day, on local chains with simulated encryption unless it says otherwise:
+
+- 90 more random pools (seeds 9101 and 9102), all equal to the plaintext model. 4,651 random calls by every role in any order, of which 1,175 went through: the books added up after each one.
+- 400,000 mangled names: no crash, and a name that is accepted always reads the same.
+- The page keeps its pool after a reload in the middle of sealing, of a drill, of a newcomer joining and of the payout. Each call was sent once. It says so when the network stops answering, and explains a wrong network and wrong settings. `npm run e2e` covers all of this.
+- `examples/integrate.mjs` ran from joining to payout with a separate key for each party.
+- The BSC testnet code on the documentation page: a supplier read its own offer in the example pool, the lender was refused, and a list was encrypted. No transaction was sent.
+- Not tested: the new fillers and the reload in a full story on BSC testnet, a real browser wallet, Safari, Firefox, a real phone.
 
 ### Development tools
 

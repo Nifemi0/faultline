@@ -5,9 +5,9 @@
 // It prints steps, results and addresses. Never a key, never a salt.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { createWalletClient, formatEther, http, parseEther, type Hex } from "viem";
+import { createWalletClient, formatEther, http, keccak256, parseEther, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { canonicalize, evidenceHash, newSalt, rosterHashOf, slotsFor, toId } from "../lib/ids.js";
+import { canonicalize, checkSlots, evidenceHash, rosterHashOf, slotsFor, toId } from "../lib/ids.js";
 import { DRILLS, TICKET, connect, type Tx } from "../web/chain";
 import { NEWCOMER, START } from "../web/story";
 
@@ -62,9 +62,16 @@ async function admit(p: Person) {
 /** A supplier works out the list it agrees to from the names it was shown. It does not take the chain's word. */
 const listOf = (members: Person[]) => rosterHashOf({ chainId: c.chainId, pool: c.address, members: members.map((p) => p.who.address) });
 
+/** The salt that the verifier hands to one supplier in private. Here it comes from the verifier's signature, so
+ *  that a run that carries on with an older pool finds it again without anybody storing it. */
+const whose = async (p: Person) => ({
+  pool: c.address, supplier: p.who.address,
+  salt: keccak256(await c.verifier.signMessage({ message: `Faultline salt, chain ${c.chainId}, pool ${c.address}, supplier ${p.who.address}` })),
+});
+
 async function seal(p: Person, members: Person[]) {
   if ((await status(p)).submitted) return;
-  const values = [...slotsFor(p.deps, c.address), TICKET].map((value) => ({ type: "euint64" as const, value }));
+  const values = [...slotsFor(p.deps, await whose(p)), TICKET].map((value) => ({ type: "euint64" as const, value }));
   const e: any = await again("encrypt", () => c.encrypt(p.who, values));
   const [a, b, d, f, q] = e.encryptedValues;
   await c.write(p.who, "submit", [[a, b, d, f], q, e.inputProof, listOf(members)]);
@@ -76,11 +83,9 @@ async function check(p: Person) {
   if (attested) return;
   if (!opened) await c.write(p.who, "openToVerifier");
   const ids: unknown[] = await dec(c.verifier, await c.read("idHandles", [p.who.address]));
-  const names = p.deps.map(canonicalize);
-  assert.ok(names.every((n) => ids.includes(toId(n, c.address))), `${p.name} submitted something other than its documents say`);
-  // A real verifier hands this salt to the supplier in private. This script plays both, and forgets it.
-  const salt = newSalt();
-  await c.write(c.verifier, "attest", [p.who.address, evidenceHash({ chainId: c.chainId, pool: c.address, supplier: p.who.address, salt, names })]);
+  const names = p.deps.map(canonicalize), secret = await whose(p), { ok, missing, unexplained } = checkSlots(ids as bigint[], names, secret);
+  assert.ok(ok, `${p.name} submitted something other than its documents say: ${missing.length} names missing, ${unexplained} numbers nobody can explain`);
+  await c.write(c.verifier, "attest", [p.who.address, evidenceHash({ chainId: c.chainId, pool: c.address, supplier: p.who.address, salt: secret.salt, names })]);
   say(`${p.name} checked against its documents`);
 }
 async function assess(n: number) {

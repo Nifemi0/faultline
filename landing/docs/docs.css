@@ -82,3 +82,5 @@ tbody tr:last-child > * { border-bottom: 1px solid var(--line); }
   #contracts .stack td, #calls .stack td { display: block; }
   #contracts .stack td::before, #calls .stack td::before { content: none; }
 }
+#integrate h3 { font-size: 18px; line-height: 1.4; margin-top: 34px; }
+#integrate h3 + p, #integrate h3 + .code, #integrate h3 + .stack { margin-top: 10px; }
