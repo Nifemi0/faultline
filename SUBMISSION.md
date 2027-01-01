@@ -14,7 +14,7 @@ Confidentiality is essential here: without it no supplier takes part. We assume 
 | What the track asks for | Where |
 |---|---|
 | Live web demo | https://faultline-pool.netlify.app |
-| BSC testnet deployment | [`0xf736e10ef2c0aaca11f76a6df9c9d5389f43a632`](https://testnet.bscscan.com/address/0xf736e10ef2c0aaca11f76a6df9c9d5389f43a632), every transaction in `docs/testnet-run.json` |
+| BSC testnet deployment | Latest full run, on the page, 31 December 2026: [`0x6a46a3ba37414e4a567d3654cc583d2b23c7361b`](https://testnet.bscscan.com/address/0x6a46a3ba37414e4a567d3654cc583d2b23c7361b). Recorded run from the script, 26 December 2026: [`0xf736e10ef2c0aaca11f76a6df9c9d5389f43a632`](https://testnet.bscscan.com/address/0xf736e10ef2c0aaca11f76a6df9c9d5389f43a632), every transaction in `docs/testnet-run.json` |
 | Contract and frontend code | `contracts/Faultline.sol`, `web/`, `landing/` |
 | What stays encrypted, and who can read it | [README, "Who can read what"](README.md#who-can-read-what) |
 | What was tested, and what was not | [VERIFICATION.md](VERIFICATION.md) |
